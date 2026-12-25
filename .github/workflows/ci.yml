@@ -1,0 +1,60 @@
+name: Gritloop Repository CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-harness:
+    name: Harness Unit Tests & Link Integrity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run harness self-tests
+        run: python3 -m unittest discover -s harness/tests -v
+
+      - name: Verify CLI help entrypoints
+        run: |
+          python3 harness/scripts/diff_audit.py --help > /dev/null
+          python3 harness/scripts/check_evidence.py --help > /dev/null
+          python3 harness/scripts/command_guard.py --help > /dev/null
+
+      - name: Verify internal markdown links
+        run: |
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          root = Path(".")
+          broken = []
+          for md in sorted(root.rglob("*.md")):
+              if any(part in {"docs", "blogs", ".git"} for part in md.parts):
+                  continue
+              text = md.read_text(encoding="utf-8")
+              clean = re.sub(r"```[\s\S]*?```", "", text)
+              clean = re.sub(r"`[^`]+`", "", clean)
+              for m in re.finditer(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]+)?\)", clean):
+                  target = m.group(1)
+                  if target.startswith(("http://", "https://", "mailto:")):
+                      continue
+                  if not (md.parent / target).exists():
+                      broken.append(f"{md} -> {target}")
+          if broken:
+              print("Broken links found:")
+              for b in broken:
+                  print("  -", b)
+              sys.exit(1)
+          print("All internal markdown links verified cleanly.")
+          PY

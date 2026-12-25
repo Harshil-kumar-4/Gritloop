@@ -11,6 +11,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import check_evidence  # noqa: E402
+import command_guard  # noqa: E402
 import diff_audit  # noqa: E402
 
 
@@ -173,6 +174,36 @@ class TestCheckEvidence(unittest.TestCase):
         bad = self.VALID_EVIDENCE.replace("- [x] GL-01 clean", "- [ ] GL-01 clean")
         errors = check_evidence.validate_evidence(self.PRD, bad)
         self.assertTrue(any("Unchecked Verifier Diff Audit" in e for e in errors))
+
+
+class TestCommandGuard(unittest.TestCase):
+    def test_safe_commands_allowed(self) -> None:
+        for cmd in (
+            "pytest tests/unit/test_orders.py",
+            "git status --short",
+            "git commit -m 'feat: add invoice calculator'",
+            "npm run lint",
+        ):
+            self.assertEqual(command_guard.check_command(cmd), [], msg=cmd)
+
+    def test_destructive_commands_blocked(self) -> None:
+        dangerous = (
+            "psql -c 'DROP DATABASE app_db;'",
+            "npx prisma migrate reset --force",
+            "git push --force origin main",
+            "git commit --no-verify -m 'skip'",
+            "terraform destroy -auto-approve",
+            "deploy --env=production",
+        )
+        for cmd in dangerous:
+            triggered = command_guard.check_command(cmd)
+            self.assertTrue(triggered, msg=f"Expected block for: {cmd}")
+
+    def test_extracts_command_from_hook_json(self) -> None:
+        payload = '{"tool_name": "Bash", "tool_input": {"command": "git push -f origin main"}}'
+        extracted = command_guard.extract_command(payload)
+        self.assertEqual(extracted, "git push -f origin main")
+        self.assertTrue(command_guard.check_command(extracted))
 
 
 if __name__ == "__main__":

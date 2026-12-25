@@ -8,6 +8,16 @@ Versioning follows [Semantic Versioning](https://semver.org/) adapted for a livi
 
 ---
 
+## [0.3.0] — Phase 3 Pre-Command Guard, Hooks & Open-Source Polish
+
+### Added
+- **`GL-02` Pre-Command Guard** (`harness/scripts/command_guard.py`): Zero-dependency pre-tool/shell guard blocking destructive DB, filesystem, git force-push, hook-bypass, infra-destroy, and production-targeting commands (supports `--cmd` and agent hook JSON on `--stdin`).
+- **Pre-Commit Hook** (`harness/hooks/pre-commit.sh`): Local staged-diff gate running `diff_audit.py --staged` before commits land.
+- **Expanded Harness Self-Tests** (`harness/tests/test_harness.py`): Added `GL-02` command guard unit tests covering safe commands, destructive blocks, and hook JSON parsing.
+- **Open-Source Foundation**: Added MIT `LICENSE`, `CONTRIBUTING.md`, and `.github/workflows/ci.yml` running harness self-tests, CLI checks, and internal markdown link verification on push/PR.
+
+---
+
 ## [0.2.0] — Phase 2 Lifecycle, Security & Executable Harness
 
 ### Added

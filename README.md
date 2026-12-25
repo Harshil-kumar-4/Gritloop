@@ -69,7 +69,8 @@ Gritloop is stack-agnostic and works with any coding agent (Claude Code, Cursor,
 | [`loopholes/`](loopholes/README.md) | Living R&D catalog of coding-agent failure modes (`GL-01`–`GL-07`) | Live (`v0.1.0`) |
 | [`lifecycle/`](lifecycle/README.md) | Phase 01–07 end-to-end SDLC gate playbooks | Live (`v0.2.0`) |
 | [`security/`](security/README.md) | Authorized black-box, grey-box, threat-model & supply-chain playbooks | Live (`v0.2.0`) |
-| [`harness/`](harness/README.md) | Executable diff-audit/evidence scripts, starter CI gate, `AGENTS.md` template & tests | Live (`v0.2.0`) |
+| [`harness/`](harness/README.md) | Executable diff-audit, evidence-check, `GL-02` command guard, pre-commit hook, CI gate & tests | Live (`v0.3.0`) |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to propose new `GL-XX` loopholes and structural guards | Live (`v0.3.0`) |
 
 ---
 
