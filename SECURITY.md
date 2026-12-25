@@ -12,8 +12,9 @@ Because local markdown rules and client-side hooks can be bypassed by a compromi
 
 | Version | Supported |
 | :--- | :--- |
-| `0.4.x` (current) | Yes |
-| `< 0.4.0` | No (contains known `diff_audit.py` / `command_guard.py` / `check_evidence.py` bypasses fixed in `v0.4.0`) |
+| `0.5.x` (current) | Yes |
+| `0.4.x` | Security fixes only |
+| `< 0.4.0` | No (contains known `diff_audit.py` / `command_guard.py` / `check_evidence.py` bypasses fixed in `v0.4.0+`) |
 
 ## Reporting a Vulnerability or Harness Bypass
 

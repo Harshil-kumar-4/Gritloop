@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify-harness:
-    name: Adversarial Harness Suite, Self-Audit & Link Integrity
+    name: Adversarial Suite, Worked Example, CLI & Link Integrity
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -27,20 +27,37 @@ jobs:
       - name: Run adversarial harness regression suite
         run: python3 -m unittest discover -s harness/tests -v
 
-      - name: Verify CLI entrypoints & GL-02 fail-closed behavior
+      - name: Run worked example acceptance tests (examples/invoice-api)
+        run: python3 -m unittest discover -s examples/invoice-api/tests -v
+
+      - name: Verify worked example CI-attested EVIDENCE.md gate
+        run: |
+          python3 harness/scripts/check_evidence.py \
+            --prd examples/invoice-api/PRD.md \
+            --evidence examples/invoice-api/EVIDENCE.md \
+            --repo-root examples/invoice-api \
+            --expected-sha a1b2c3d4e5f6789 \
+            --ci-artifact examples/invoice-api/ci-attestation.json \
+            --require-ci-artifact \
+            --require-release
+
+      - name: Verify CLI entrypoints & GL-02/GL-09 fail-closed behavior
         run: |
           python3 harness/scripts/diff_audit.py --help > /dev/null
           python3 harness/scripts/check_evidence.py --help > /dev/null
           python3 harness/scripts/command_guard.py --help > /dev/null
+          python3 harness/scripts/gritloop_init.py --help > /dev/null
           python3 harness/scripts/command_guard.py --cmd "git status"
-          set +e
-          python3 harness/scripts/command_guard.py --cmd "rm -rf /" 2>/dev/null
-          CODE=$?
-          set -e
-          if [ "$CODE" -ne 2 ]; then
-            echo "Expected exit code 2 for blocked command, got $CODE" >&2
-            exit 1
-          fi
+          for bad in "rm -rf /" "cat ~/.aws/credentials"; do
+            set +e
+            python3 harness/scripts/command_guard.py --cmd "$bad" 2>/dev/null
+            CODE=$?
+            set -e
+            if [ "$CODE" -ne 2 ]; then
+              echo "Expected exit code 2 for '$bad', got $CODE" >&2
+              exit 1
+            fi
+          done
 
       - name: Dogfood diff_audit.py on pull requests
         if: github.event_name == 'pull_request'
@@ -78,7 +95,7 @@ jobs:
           PY
 
   secret-scan:
-    name: Secret Scan (GL-04)
+    name: Secret Scan (GL-04 / GL-09)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

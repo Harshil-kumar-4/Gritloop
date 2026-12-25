@@ -29,8 +29,9 @@ Validate deployment safety, migration reversibility, observability, secrets hygi
 
 Issue **SHIP** (or **HOLD** with exact blockers) only when all checks pass:
 
-1. **Gates Complete:** Verifier = `PASS`, Red Teamer = `PASS` (zero open Critical/High), CI = green.
-2. **Migrations & Rollback (`GL-07`):** Expand-and-contract verified, dry-run migration + rollback tested in ephemeral DB, backward compatibility confirmed for in-flight traffic.
-3. **Config & Secrets Hygiene:** New env vars documented, zero secrets in git/logs, least-privilege IAM/DB roles preserved.
-4. **Observability & Runbook:** Structured logs, key error/latency metrics or alerts, and concrete rollback commands documented.
-5. **Red-Zone Approval:** Every Red-Zone change has an explicit human approver recorded in `EVIDENCE.md`.
+1. **Gates Complete (`GL-12`):** Verifier = `PASS`, Red Teamer = `PASS` (zero open Critical/High), server-side CI attestation = green and stored in append-only CI logs.
+2. **Migrations, Compatibility & Backup/Restore (`GL-07`):** Expand-and-contract verified, dry-run migration + rollback + old-app/new-schema compatibility tested in ephemeral DB, and backup-restore verified against `RPO`/`RTO`.
+3. **Progressive Rollout & Kill Switch:** Canary/blue-green stages and feature-flag kill switch verified for risky changes.
+4. **Config, Secrets, Least-Privilege & Provenance (`GL-09`, `GL-10`, `GL-13`):** Env vars documented, zero secrets in git/logs, least-privilege IAM/DB deploy roles preserved, SBOM/provenance emitted.
+5. **Observability, SLOs & Incident Runbook:** Structured logs (zero PII), SLO alerts + owner, and concrete incident response & rollback commands documented.
+6. **Red-Zone Approval:** Every Red-Zone change has an explicit human approver recorded in `EVIDENCE.md`.

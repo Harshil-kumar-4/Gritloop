@@ -37,11 +37,14 @@
 - **Static / Supply Chain:** `[Secret scan, SAST, dependency audit -> result]`
 - **Open Findings:** `[None | List ID, Severity, Repro, Status]`
 
-## 4. Release & Operations Check (`GL-07`)
+## 4. Release & Operations Check (`GL-07`, `GL-12`, `GL-13`)
 
-- [ ] **Migrations:** Expand-and-contract verified; dry-run up + rollback passed in ephemeral DB (or N/A).
-- [ ] **Config & Secrets:** Env vars documented; zero secrets in diff/logs.
-- [ ] **Observability & Rollback:** Structured logging/alerts verified; rollback command documented.
+- [ ] **Migrations & Schema Compatibility:** Expand-and-contract verified; dry-run `up` + rollback + old-app/new-schema compatibility passed in ephemeral DB (or N/A).
+- [ ] **Backup & Restore / RPO-RTO:** Backup restore drill verified against RPO/RTO targets for stateful changes (or N/A).
+- [ ] **Progressive Rollout & Kill Switch:** Canary/blue-green plan and feature-flag kill switch documented (or N/A).
+- [ ] **Config, Secrets & SBOM/Provenance:** Env vars documented, zero secrets in diff/logs, SBOM/build provenance generated in CI.
+- [ ] **Observability, SLO Alerts & Incident Runbook:** Structured logs (zero PII), SLO alert owner, and rollback/incident recovery commands documented.
+- [ ] **Append-Only Audit Trail (`GL-12`):** Trusted CI run ID and artifacts retained in external append-only storage.
 - [ ] **Red-Zone Human Sign-Off:** `[Approver Name / Date / Scope — or N/A]`
 
 ## 5. Sign-Off Log

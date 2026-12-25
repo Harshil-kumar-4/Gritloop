@@ -5,7 +5,7 @@
 
 ## 1. Authoritative Policy & Load Order
 
-1. Read and obey `CORE_INVARIANTS.md` (pinned Gritloop standard version `v0.4.0` — safety floor, cannot be weakened).
+1. Read and obey `CORE_INVARIANTS.md` (pinned Gritloop standard version `v0.5.0` — safety floor `GL-01`–`GL-13`, cannot be weakened).
 2. If `org-rules/` exists, read and obey all files inside `org-rules/`.
 3. Confirm your **active persona** (`personas/architect.md`, `builder.md`, `verifier.md`, `red-teamer.md`, or `release-steward.md`) and **active `TASK-XX` ID** before editing any file.
 

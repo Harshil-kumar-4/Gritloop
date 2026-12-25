@@ -4,7 +4,7 @@
 
 ## 1. Policy Version & Load Order
 
-1. Read and obey [`CORE_INVARIANTS.md`](CORE_INVARIANTS.md) (standard version `v0.4.0` — safety floor, cannot be weakened).
+1. Read and obey [`CORE_INVARIANTS.md`](CORE_INVARIANTS.md) (standard version `v0.5.0` — safety floor `GL-01`–`GL-13`, cannot be weakened).
 2. Operate strictly within your assigned role in [`personas/`](personas/README.md) (`architect`, `builder`, `verifier`, `red-teamer`, `release-steward`). If no role or active `TASK-XX` is assigned, clarify before editing files.
 3. Never weaken or bypass protected authority paths (`CORE_INVARIANTS.md`, `AGENTS.md`, `harness/`, `personas/`, `security/`, `.github/`) without explicit human/CODEOWNER approval.
 

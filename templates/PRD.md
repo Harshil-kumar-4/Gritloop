@@ -35,9 +35,10 @@ Every requirement gets a stable `REQ-XX` ID traced through `DESIGN.md`, `TASKS.m
 | `REQ-02` | `[Edge / failure case]` | `Green` | `[Invalid input -> exact error code, no partial state]` |
 | `REQ-03` | `[Auth / ACL / security]` | `Red` | `[Unauth returns 401; cross-tenant returns 403]` |
 
-## 5. Edge Cases & Constraints
+## 5. Edge Cases, Reliability & Constraints
 
-- **Data volume / latency / concurrency:** `[e.g., p95 < 200ms, idempotent retries]`
+- **SLOs & Error Budget:** `[e.g., 99.9% availability, p95 latency < 200ms, idempotent retries]`
+- **RPO / RTO Targets (if stateful):** `[e.g., RPO <= 5 min, RTO <= 30 min — or N/A]`
 - **Failure behavior:** `[e.g., fail closed on auth error; no silent data loss]`
 - **Compliance / PII constraints:** `[Reference org-rules/security-policy.md if applicable]`
 

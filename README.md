@@ -52,15 +52,23 @@ A coding agent should never both author and grade its own work. Gritloop splits 
 
 ---
 
-## 5-Minute Quickstart
+## 5-Minute Quickstart (One-Command Bootstrap)
 
 Gritloop is stack-agnostic and works with any coding agent (Claude Code, Cursor, Codex, Antigravity, Aider, Windsurf, etc.):
 
-1. **Load the core invariants:** Copy or reference [`CORE_INVARIANTS.md`](CORE_INVARIANTS.md) inside your repo's `AGENTS.md` or `CLAUDE.md`.
-2. **Inject your org rulebook (optional):** Copy [`org-rules-template/`](org-rules-template/README.md) to `org-rules/` in your repo, fill in your team's real standards, and reference it alongside `CORE_INVARIANTS.md`.
-3. **Lock the problem & plan:** Start a feature by filling out [`templates/PRD.md`](templates/PRD.md), then run the **[Architect](personas/architect.md)** to produce `DESIGN.md` and `TASKS.md`.
-4. **Build and verify with separated roles:** Run **[Builder](personas/builder.md)** per task, then switch to a fresh context with **[Verifier](personas/verifier.md)** to complete [`templates/EVIDENCE.md`](templates/EVIDENCE.md).
-5. **Attack and ship:** Run **[Red Teamer](personas/red-teamer.md)** against isolated local/staging environments, then hand off to **[Release Steward](personas/release-steward.md)**.
+1. **Bootstrap your repository in one command:**
+
+   ```bash
+   python harness/scripts/gritloop_init.py --target /path/to/your-repo --agent all --install-hooks
+   ```
+
+   This installs `CORE_INVARIANTS.md`, `AGENTS.md`, `SECURITY.md`, `.github/CODEOWNERS`, `org-rules/`, `personas/`, `PRD.md`/`DESIGN.md`/`TASKS.md`/`EVIDENCE.md`, `.github/workflows/gritloop-gate.yml`, `.github/PULL_REQUEST_TEMPLATE.md`, and pre-tool hooks (`.claude/settings.json` / `.cursor/hooks.json`) without overwriting existing files.
+
+2. **Lock the external trust boundary:** Set your maintainers team in `.github/CODEOWNERS` and enable GitHub Branch Protection on `main` requiring `CODEOWNERS` review + the `gritloop-audit` status check.
+3. **Customize your org rulebook:** Edit `org-rules/*.md` (keep total combined size under 200 lines to prevent context rot).
+4. **Ship through separated personas:** Lock `PRD.md` -> run **[Architect](personas/architect.md)** (`DESIGN.md`, `TASKS.md`, locked specs) -> **[Builder](personas/builder.md)** per `TASK-XX` -> fresh **[Verifier](personas/verifier.md)** (`EVIDENCE.md` + CI attestation) -> **[Red Teamer](personas/red-teamer.md)** -> **[Release Steward](personas/release-steward.md)**.
+
+See a complete, runnable walkthrough in [`examples/invoice-api/`](examples/README.md).
 
 ---
 
@@ -68,16 +76,17 @@ Gritloop is stack-agnostic and works with any coding agent (Claude Code, Cursor,
 
 | Path | Purpose | Status |
 | :--- | :--- | :--- |
-| [`CORE_INVARIANTS.md`](CORE_INVARIANTS.md) | Compact drop-in safety & engineering floor for `AGENTS.md` / `CLAUDE.md` | Live (`v0.1.0`) |
-| [`personas/`](personas/README.md) | 5 separated agent roles with strict write scopes and exit gates | Live (`v0.1.0`) |
-| [`org-rules-template/`](org-rules-template/README.md) | Drop-in custom enterprise/team rulebook templates | Live (`v0.1.0`) |
-| [`templates/`](templates/PRD.md) | Lean `PRD.md`, `DESIGN.md`, `TASKS.md`, and `EVIDENCE.md` templates | Live (`v0.1.0`) |
-| [`loopholes/`](loopholes/README.md) | Living R&D catalog of coding-agent failure modes (`GL-01`–`GL-07`) | Live (`v0.1.0`) |
-| [`lifecycle/`](lifecycle/README.md) | Phase 01–07 end-to-end SDLC gate playbooks | Live (`v0.2.0`) |
-| [`security/`](security/README.md) | Authorized black-box, grey-box, threat-model & supply-chain playbooks | Live (`v0.2.0`) |
-| [`harness/`](harness/README.md) | Fail-closed diff auditor, CI-attested evidence gate, `GL-02` command guard, agent hook adapters, CI gate & adversarial tests | Live (`v0.4.0`) |
-| [`AGENTS.md`](AGENTS.md) / [`SECURITY.md`](SECURITY.md) / [`.github/CODEOWNERS`](.github/CODEOWNERS) | Root trust-boundary configs, agent instructions, and bypass reporting policy | Live (`v0.4.0`) |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to propose new `GL-XX` loopholes and structural guards | Live (`v0.3.0`) |
+| [`CORE_INVARIANTS.md`](CORE_INVARIANTS.md) | Compact drop-in safety floor (`GL-01`–`GL-13`) & trust model for `AGENTS.md` / `CLAUDE.md` | Live (`v0.5.0`) |
+| [`personas/`](personas/README.md) | 5 separated agent roles with strict write scopes and exit gates | Live (`v0.5.0`) |
+| [`org-rules-template/`](org-rules-template/README.md) | Drop-in custom enterprise/team rulebook templates | Live (`v0.5.0`) |
+| [`templates/`](templates/PRD.md) | Lean `PRD.md`, `DESIGN.md`, `TASKS.md`, and `EVIDENCE.md` templates with SLO/RPO/RTO & CI provenance | Live (`v0.5.0`) |
+| [`loopholes/`](loopholes/README.md) | Living R&D catalog of coding-agent failure modes (`GL-01`–`GL-13`) | Live (`v0.5.0`) |
+| [`lifecycle/`](lifecycle/README.md) | Phase 01–07 end-to-end SDLC gate playbooks with operational resilience | Live (`v0.5.0`) |
+| [`security/`](security/README.md) | Authorized black-box, grey-box, threat-model, IAM/IaC & supply-chain playbooks | Live (`v0.5.0`) |
+| [`harness/`](harness/README.md) | Fail-closed diff auditor, CI-attested evidence gate, `GL-02`/`GL-09` command guard, `gritloop_init.py` CLI, hook adapters & tests | Live (`v0.5.0`) |
+| [`examples/`](examples/README.md) | Complete runnable end-to-end walkthrough (`invoice-api`) verified in CI | Live (`v0.5.0`) |
+| [`AGENTS.md`](AGENTS.md) / [`SECURITY.md`](SECURITY.md) / [`.github/CODEOWNERS`](.github/CODEOWNERS) | Root trust-boundary configs, PR/Issue templates, Dependabot & bypass reporting policy | Live (`v0.5.0`) |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to propose new `GL-14+` loopholes and structural guards | Live (`v0.5.0`) |
 
 ---
 

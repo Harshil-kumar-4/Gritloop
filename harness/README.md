@@ -8,9 +8,10 @@ Prose rules alone are easy for an agent to rationalize around. The files in `har
 
 | Path | Purpose | Loopholes Enforced |
 | :--- | :--- | :--- |
-| [`scripts/diff_audit.py`](scripts/diff_audit.py) | Fail-closed diff auditor catching test renames/deletions, assertion weakening, harness tampering, stubs, inline secrets, unapproved manifests/lockfiles, scope drift, and historical migration edits | `GL-01`–`GL-07` |
-| [`scripts/check_evidence.py`](scripts/check_evidence.py) | Verifies `REQ-XX` coverage, real file existence, all 7 mandatory audit items, Red-Zone sign-offs, commit SHA binding, and trusted CI attestation JSON | `GL-03`, `GL-04`, `GL-07` |
-| [`scripts/command_guard.py`](scripts/command_guard.py) | Fail-closed pre-command hook blocking destructive DB, FS (`rm -rf`), git, Kubernetes, Docker, cloud, SDK, and obfuscated commands | `GL-02` |
+| [`scripts/diff_audit.py`](scripts/diff_audit.py) | Fail-closed diff auditor catching test renames/deletions, assertion weakening, harness/instruction tampering, stubs, inline secrets, unapproved manifests/lockfiles, scope drift, historical migration edits, NHI/IAM overscope, and unpinned third-party Actions | `GL-01`–`GL-08`, `GL-10`, `GL-13` |
+| [`scripts/check_evidence.py`](scripts/check_evidence.py) | Verifies `REQ-XX` coverage, real file existence, all 7 mandatory audit items, Red-Zone sign-offs, commit SHA binding, and trusted CI attestation JSON | `GL-03`, `GL-04`, `GL-07`, `GL-11`, `GL-12` |
+| [`scripts/command_guard.py`](scripts/command_guard.py) | Fail-closed pre-command hook blocking destructive DB, FS (`rm -rf`), git, Kubernetes, Docker, cloud, SDK, credential-read/exfiltration, and obfuscated commands | `GL-02`, `GL-09`, `GL-13` |
+| [`scripts/gritloop_init.py`](scripts/gritloop_init.py) | One-command bootstrap CLI scaffolding Gritloop, org-rules, CI gate, CODEOWNERS, and hook adapters into any target repository | Adoption & DX |
 | [`agent-configs/claude-settings.json`](agent-configs/claude-settings.json) | Ready-to-drop Claude Code `PreToolUse` adapter wiring `command_guard.py --stdin` into `Bash` | `GL-02` |
 | [`agent-configs/cursor-hooks.json`](agent-configs/cursor-hooks.json) | Ready-to-drop Cursor `beforeShellExecution` hook adapter wiring `command_guard.py --stdin` | `GL-02` |
 | [`agent-configs/AGENTS.md.template`](agent-configs/AGENTS.md.template) | Ready-to-copy `AGENTS.md` / `CLAUDE.md` bootstrap file | Behavioral + Structural wiring |
@@ -19,6 +20,12 @@ Prose rules alone are easy for an agent to rationalize around. The files in `har
 | [`tests/test_harness.py`](tests/test_harness.py) | Adversarial regression suite proving confirmed bypasses are caught | Harness verification |
 
 ## Quick Usage
+
+### 0. Bootstrap Any Repository in One Command
+
+```bash
+python harness/scripts/gritloop_init.py --target /path/to/repo --agent all --install-hooks
+```
 
 ### 1. Run Fail-Closed Diff Audit Against Active Task
 

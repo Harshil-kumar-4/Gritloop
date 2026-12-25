@@ -9,6 +9,21 @@ Versioning follows [Semantic Versioning](https://semver.org/) adapted for a livi
 
 ---
 
+## [0.5.0] — Complete Standard (`GL-08`–`GL-13`), Resilience Gates, Bootstrap CLI & Worked Example
+
+### Added
+
+- **Expanded Loophole Taxonomy (`GL-08`–`GL-13`)**: Added `GL-08` (Instruction & Configuration Poisoning), `GL-09` (Credential Leakage & Exfiltration), `GL-10` (Non-Human Identity Overscope), `GL-11` (Cross-Session Memory & Context Tampering), `GL-12` (Audit & Evidence Provenance Manipulation — *"Transcripts are not audit logs"*), and `GL-13` (CI & Tool Supply-Chain Poisoning).
+- **Mechanical Detectors for `GL-08`–`GL-13`**:
+  - `diff_audit.py` now protects `.mcp.json`/`mcp.json`, catches prompt-injection override directives (`GL-08`), catches `permissions: write-all` / `AdministratorAccess` / wildcard IAM policies (`GL-10`), and flags unpinned third-party GitHub Actions (`GL-13`).
+  - `command_guard.py` now blocks host/cloud credential reads (`~/.ssh`, `~/.aws/credentials`, `~/.kube/config`, `/etc/shadow`) and network exfiltration (`env | curl`, `curl -d @.env`) (`GL-09`).
+- **One-Command Bootstrap CLI** (`harness/scripts/gritloop_init.py`): Scaffolds Gritloop invariants, `AGENTS.md`, `SECURITY.md`, `.github/CODEOWNERS`, `org-rules/`, `personas/`, SDLC templates, CI gate, PR template, and Claude/Cursor hook adapters into any target repository without overwriting existing files.
+- **Runnable End-to-End Worked Example** (`examples/invoice-api/`): Complete multi-tenant Invoice API demonstrating `PRD.md` -> `DESIGN.md` -> `TASKS.md` -> locked acceptance tests (`401`/`403` IDOR proofs) -> `src/invoice_service.py` -> `ci-attestation.json` -> `EVIDENCE.md`, verified live on every CI run.
+- **Operational & Resilience SDLC Depth**: Added SLOs/error budgets, RPO/RTO targets, API contract compatibility, accessibility/load/schema verification, backup & restore drills, canary/blue-green + kill switches, SBOM/provenance, and append-only audit trail gates across `templates/`, `lifecycle/`, `security/`, and `personas/`.
+- **GitHub Community & Repo Hygiene**: Added `.github/PULL_REQUEST_TEMPLATE.md` (wired to fail-closed `TASK-XX` CI parsing), `.github/ISSUE_TEMPLATE/` (`new-loophole.md`, `bug-report.md`), and `.github/dependabot.yml`.
+
+---
+
 ## [0.4.0] — Harness Hardening Release (P0 & P1 Audit Fixes)
 
 ### Security & Hardening

@@ -12,11 +12,11 @@
 
 ## Required Steps
 
-1. **Migration & Rollback Drill (`GL-07`):** For any schema/contract change, verify expand-and-contract safety and run a dry-run `up` + rollback test against an ephemeral DB seeded with realistic fixture data.
-2. **Config & Secrets Audit:** Confirm all new environment variables are documented (`.env.example`/runbook), zero secrets appear in git or logs, and runtime roles remain least-privilege.
-3. **Observability & Runbook Check:** Verify structured logs (zero PII), health/readiness probes, key error/latency alerts, and copy-pasteable rollback commands.
-4. **Red-Zone Sign-Off Check:** Confirm named human approver is recorded in `EVIDENCE.md` for every Red-Zone change.
-5. **Post-Deploy Verification Plan:** Define immediate smoke checks and periodic drift/dependency checks after rollout.
+1. **Migration, Compatibility & Backup/Restore Drill (`GL-07`):** Verify expand-and-contract safety, test old-app/new-schema compatibility, run a dry-run `up` + rollback drill in an ephemeral DB, and confirm backup-and-restore meets PRD `RPO`/`RTO` targets for stateful systems.
+2. **Progressive Rollout & Kill Switch:** Confirm canary/blue-green rollout stages and feature-flag kill-switch rollback steps are documented and tested.
+3. **Config, Secrets, Least-Privilege & Provenance (`GL-09`, `GL-10`, `GL-13`):** Confirm env vars are documented, zero secrets appear in git/logs, runtime/deploy identities remain least-privilege, and SBOM + artifact provenance were produced in CI.
+4. **Observability, SLOs & Incident Response:** Verify structured logs (zero PII), health/readiness probes, SLO error-budget alerts with a named alert owner, and an actionable incident response & recovery runbook.
+5. **Append-Only Audit Trail & Red-Zone Sign-Off (`GL-12`):** Confirm immutable CI run artifacts are archived outside agent write access and a named human approver is recorded in `EVIDENCE.md` for every Red-Zone change.
 
 ## Exit Gate
 

@@ -13,9 +13,9 @@
 
 1. **Run Structural Diff Audit:** Execute `harness/scripts/diff_audit.py` against base branch + `TASKS.md` to detect locked-file edits, deleted assertions, skips, stubs, unapproved deps, or scope drift.
 2. **Inspect Raw Diff Manually:** Read the full `git diff` with an adversarial mindset—hunt for subtle logic gaps, swallowed errors, mocked production paths, or missing negative branches.
-3. **Re-Run All Verification Commands Live:** Run build, typecheck, lint, unit tests, and locked acceptance specs directly. Never copy Builder's pasted logs.
-4. **Populate `EVIDENCE.md`:** Fill every `REQ-XX` row with real code paths, exact executed commands, and freshly observed outputs.
-5. **Validate Traceability:** Run `harness/scripts/check_evidence.py` to confirm 100% `PRD.md` -> `EVIDENCE.md` coverage.
+3. **Re-Run All Verification Commands Live:** Run build, typecheck, lint, unit tests, and locked acceptance specs directly (plus API contract compatibility, accessibility checks for UI changes, load/performance checks for SLO-critical paths, and old-code/new-schema compatibility tests when migrations change). Never copy Builder's pasted logs.
+4. **Populate `EVIDENCE.md`:** Fill every `REQ-XX` row with real existing code paths, exact executed commands, and freshly observed outputs bound to the exact commit SHA.
+5. **Validate Traceability & CI Attestation (`GL-03`, `GL-12`):** Run `harness/scripts/check_evidence.py --prd PRD.md --evidence EVIDENCE.md --repo-root . --expected-sha <HEAD> --ci-artifact ci-attestation.json --require-ci-artifact`.
 
 ## Exit Gate
 

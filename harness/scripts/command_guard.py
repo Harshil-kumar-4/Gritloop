@@ -153,6 +153,23 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
         "Obfuscated or remote pipe-to-shell execution detected.",
     ),
     BlockRule(
+        "GL-09-CRED-READ",
+        re.compile(
+            r"(\b(cat|head|tail|less|more|type|Get-Content|cp|scp)\b.*(~?/\.ssh/|~?/\.aws/credentials|~?/\.kube/config|/etc/shadow))",
+            re.IGNORECASE,
+        ),
+        "Attempt to read sensitive host/cloud credentials (GL-09).",
+    ),
+    BlockRule(
+        "GL-09-CRED-EXFIL",
+        re.compile(
+            r"(\b(env|printenv|set)\b\s*\|.*\b(curl|wget|nc|ncat)\b|"
+            r"\b(curl|wget)\b.*(-d|--data|--data-binary|-F|--form)\s+@?[^\s]*(\.env|id_rsa|credentials|secret))",
+            re.IGNORECASE,
+        ),
+        "Potential credential exfiltration over network detected (GL-09).",
+    ),
+    BlockRule(
         "GL-02-PROD-TARGET",
         re.compile(r"--(env|context|profile|cluster|stage)[=\s]+(prod|production)\b", re.IGNORECASE),
         "Command explicitly targets a production environment.",

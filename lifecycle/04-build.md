@@ -14,8 +14,9 @@
 1. **Work One Task at a Time:** Touch **only** files listed in `TASK-XX` `Allowed File Paths`.
 2. **Implement Real Paths Only (`GL-03`):** Wire logic end to end—no `TODO`, `FIXME`, stub returns, or hardcoded dummy values.
 3. **Enforce Security & Org Rules (`GL-04`):** Apply input validation, explicit error handling, auth/ACL checks, and approved libraries from `org-rules/`.
-4. **Run Local Checks:** Execute build, typecheck, linter, unit tests, and the locked acceptance specs until all pass cleanly with zero skipped tests.
-5. **Self-Check Diff Scope:** Run `git diff --stat` and `harness/scripts/diff_audit.py` locally to confirm zero out-of-scope edits or anti-loophole triggers.
+4. **Gate Risky Rollouts With Feature Flags:** Wrap high-impact or customer-facing changes behind a reversible feature flag / kill switch when specified in `DESIGN.md`.
+5. **Run Local Checks:** Execute build, typecheck, linter, unit tests, and the locked acceptance specs until all pass cleanly with zero skipped tests.
+6. **Self-Check Diff Scope:** Run `git diff --stat` and `harness/scripts/diff_audit.py --tasks TASKS.md --task TASK-XX --require-scope` locally to confirm zero out-of-scope edits or anti-loophole triggers.
 
 ## Escalation Rule (Never Improvise)
 

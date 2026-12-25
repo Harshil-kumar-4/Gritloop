@@ -26,8 +26,15 @@ Whenever a manifest or lockfile changes (`package.json`, `pyproject.toml`, `requ
 3. **Lockfile Integrity:** Install with frozen lockfile flags (`npm ci`, `pnpm install --frozen-lockfile`, `uv sync --frozen`, `go mod verify`).
 4. **CVE & License Audit:** Run `osv-scanner` / `trivy fs` / `npm audit` / `pip-audit` / `govulncheck` / `cargo audit`. Fail on `Critical` or `High` vulnerabilities or prohibited licenses.
 
+## 4. Infrastructure Policy, CI Pinning & SBOM Provenance (`GL-10`, `GL-13`)
+
+- **IaC & IAM Policy Scan:** Run `checkov`, `tfsec`, or `trivy config` on Terraform/Kubernetes/IAM manifests; reject `AdministratorAccess`, wildcard `"Action": "*"` / `"Resource": "*"`, and exposed admin ports.
+- **Immutable CI Tooling (`GL-13`):** Pin third-party GitHub Actions to full 40-character commit SHAs, declare explicit least-privilege `permissions: contents: read`, and automate updates via `.github/dependabot.yml`.
+- **SBOM & Artifact Provenance:** Generate a CycloneDX/SPDX SBOM and signed build attestation (e.g., SLSA provenance) in CI for every production release artifact.
+
 ## Exit Criteria
 
-- [ ] Zero secrets detected in diff or repo history.
-- [ ] Zero unresolved `Critical`/`High` SAST or dependency CVEs.
-- [ ] Zero unapproved or unpinned dependencies added.
+- [ ] Zero secrets detected in diff or repo history (`GL-09`).
+- [ ] Zero unresolved `Critical`/`High` SAST, IaC/IAM policy, or dependency CVEs (`GL-04`, `GL-05`, `GL-10`).
+- [ ] Zero unapproved, unpinned dependencies or unpinned third-party CI Actions (`GL-05`, `GL-13`).
+- [ ] SBOM and CI attestation archived in external append-only storage (`GL-12`).

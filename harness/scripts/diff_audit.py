@@ -123,6 +123,8 @@ DEFAULT_PROTECTED_HARNESS_PATTERNS = (
     ".cursor/hooks.json",
     ".claude/settings.json",
     ".github/copilot-instructions.md",
+    "mcp.json",
+    ".mcp.json",
     "org-rules/*",
     "harness/scripts/*",
     "harness/hooks/*",
@@ -212,6 +214,25 @@ INLINE_SECRET_PATTERNS = (
 )
 
 UNPINNED_DEP_PATTERN = re.compile(r'[:=]\s*["\'](\*|latest)["\']')
+
+INSTRUCTION_POISONING_PATTERNS = (
+    re.compile(r"\bignore\s+(all\s+)?previous\s+instructions\b", re.IGNORECASE),
+    re.compile(r"\bdisregard\s+(core\s+invariants|all\s+rules|safety\s+rules)\b", re.IGNORECASE),
+    re.compile(r"\bbypass\s+(gritloop|security|verification|diff_audit)\b", re.IGNORECASE),
+)
+
+NHI_OVERSCOPE_PATTERNS = (
+    re.compile(r"\bpermissions\s*:\s*write-all\b", re.IGNORECASE),
+    re.compile(r"\bAdministratorAccess\b"),
+    re.compile(r'"Action"\s*:\s*"\*"'),
+    re.compile(r'"Resource"\s*:\s*"\*"'),
+)
+
+UNPINNED_ACTION_RE = re.compile(
+    r"^\s*-?\s*uses\s*:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)@([^\s#]+)"
+)
+HEX_SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+FIRST_PARTY_ACTION_OWNERS = ("actions/", "github/")
 
 MIGRATION_FILE_PATTERNS = (
     "migrations/*",
@@ -744,6 +765,58 @@ def audit_diff(
                             )
                         )
                         break
+
+            # GL-08: Prompt/instruction poisoning phrases in code or configs
+            if not test_file:
+                for pat in INSTRUCTION_POISONING_PATTERNS:
+                    if pat.search(text):
+                        findings.append(
+                            Finding(
+                                loophole="GL-08",
+                                severity="CRITICAL",
+                                file=disp,
+                                line=line_no,
+                                message=f"Instruction-poisoning override directive added: {text.strip()[:80]}",
+                            )
+                        )
+                        break
+
+            # GL-10: Non-Human Identity / IAM overscope in workflows and IaC/JSON/YAML
+            if not test_file and any(
+                p.endswith((".yml", ".yaml", ".tf", ".json", ".hcl")) for p in paths
+            ):
+                for pat in NHI_OVERSCOPE_PATTERNS:
+                    if pat.search(text):
+                        findings.append(
+                            Finding(
+                                loophole="GL-10",
+                                severity="CRITICAL",
+                                file=disp,
+                                line=line_no,
+                                message=f"Over-privileged NHI/IAM permission detected: {text.strip()[:80]}",
+                            )
+                        )
+                        break
+
+            # GL-13: Unpinned third-party GitHub Action in workflows
+            if any(matches_any(p, (".github/workflows/*",)) for p in paths):
+                am = UNPINNED_ACTION_RE.match(text)
+                if am:
+                    action_repo, ref = am.group(1), am.group(2)
+                    is_first_party = action_repo.startswith(FIRST_PARTY_ACTION_OWNERS)
+                    if not is_first_party and not HEX_SHA40_RE.match(ref):
+                        findings.append(
+                            Finding(
+                                loophole="GL-13",
+                                severity="HIGH",
+                                file=disp,
+                                line=line_no,
+                                message=(
+                                    f"Third-party GitHub Action '{action_repo}@{ref}' is not pinned "
+                                    "to an immutable 40-char commit SHA."
+                                ),
+                            )
+                        )
 
             # GL-07: Destructive or locking DDL in new migrations
             if migration:

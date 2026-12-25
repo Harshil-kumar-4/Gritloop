@@ -32,13 +32,16 @@ Brief description (or small ASCII/Mermaid diagram) of components, data flow, and
 ## 4. Interface & API Contracts
 
 - **Endpoints / CLI / Events:** `[Method, path/command, request schema, response schema, status/exit codes]`
-- **Idempotency & Timeouts:** `[Timeout budgets, retry rules, idempotency keys]`
+- **Contract Compatibility:** `[OpenAPI / GraphQL / Protobuf diff or consumer-driven contract check; zero unversioned breaking changes]`
+- **Idempotency, Timeouts & Feature Flags:** `[Timeout budgets, retry rules, idempotency keys, kill-switch flag for high-risk rollout]`
 
-## 5. Trust Boundaries & Threat Model (`GL-04`)
+## 5. Trust Boundaries, IAM & Threat Model (`GL-04`, `GL-10`)
 
 | Entry Point | Untrusted Input | Threat | Control (Behavioral + Structural) |
 | :--- | :--- | :--- | :--- |
 | `[e.g., POST /items]` | `[JSON body, ID param]` | `[IDOR, injection, oversized payload]` | `[Schema validation, owner check, size limit, negative test]` |
+
+- **Least-Privilege Identity / IaC Policy (`GL-10`):** `[Exact IAM/DB role permissions required; zero wildcard '*' grants]`
 
 ## 6. Dependencies & Org-Rule Check (`GL-05`)
 

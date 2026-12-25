@@ -9,7 +9,7 @@ Gritloop is a living, stack-agnostic engineering standard. Contributions that ti
 3. **100% Stack-Agnostic Core:** Keep core playbooks and scripts language-neutral with zero external runtime dependencies (Python 3 stdlib only for `harness/scripts/`).
 4. **Authorized Security Only:** Any offensive testing guidance in `security/` must explicitly require isolated local or team-owned staging environments.
 
-## How to Submit a New Loophole (`GL-08+`)
+## How to Submit a New Loophole (`GL-14+`)
 
 1. Pick the next sequential ID in [`loopholes/README.md`](loopholes/README.md).
 2. Create `loopholes/GL-XX-short-slug.md` following the 6-section R&D card format (Failure Mode, Real-World Symptom, Behavioral Layer, Structural Layer, Detection Signals, Verification Test).
