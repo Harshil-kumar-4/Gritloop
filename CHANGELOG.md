@@ -8,6 +8,20 @@ Versioning follows [Semantic Versioning](https://semver.org/) adapted for a livi
 
 ---
 
+## [0.2.0] — Phase 2 Lifecycle, Security & Executable Harness
+
+### Added
+- **SDLC Lifecycle Playbooks** (`lifecycle/`): End-to-end Phase 01–07 gate playbooks (`01-prd` through `07-ops`) with Green/Red Zone pacing and persona handoffs.
+- **Offensive Self-Testing Playbooks** (`security/`): Authorized isolated-environment playbooks for lightweight threat modeling, black-box probing, grey-box exploitation checks, and static/supply-chain auditing.
+- **Executable Structural Harness** (`harness/`):
+  - `harness/scripts/diff_audit.py`: Zero-dependency Python 3 anti-loophole git-diff auditor enforcing `GL-01` through `GL-07`.
+  - `harness/scripts/check_evidence.py`: `PRD.md` -> `EVIDENCE.md` requirement traceability and audit gate (`GL-03`).
+  - `harness/ci/gritloop-gate.yml`: Drop-in GitHub Actions PR gate workflow.
+  - `harness/agent-configs/AGENTS.md.template`: Ready-to-copy universal `AGENTS.md` / `CLAUDE.md` bootstrap template.
+  - `harness/tests/test_harness.py`: 12 unit tests verifying detection of simulated `GL-01`–`GL-07` violations and clean-diff passes.
+
+---
+
 ## [0.1.0] — Phase 1 Foundation
 
 ### Added

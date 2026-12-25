@@ -1,0 +1,53 @@
+name: Gritloop Structural Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gritloop-audit:
+    name: Anti-Loophole Diff & Evidence Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR with history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run Gritloop Anti-Loophole Diff Audit (GL-01..GL-07)
+        run: |
+          TASKS_ARG=""
+          if [ -f "TASKS.md" ]; then
+            TASKS_ARG="--tasks TASKS.md"
+          fi
+          python3 harness/scripts/diff_audit.py --base "origin/${{ github.base_ref }}" $TASKS_ARG
+
+      - name: Run PRD-to-Evidence Traceability Gate (GL-03)
+        run: |
+          if [ -f "PRD.md" ] && [ -f "EVIDENCE.md" ]; then
+            python3 harness/scripts/check_evidence.py --prd PRD.md --evidence EVIDENCE.md
+          else
+            echo "Skipping evidence gate (no root PRD.md + EVIDENCE.md pair present)."
+          fi
+
+  secret-scan:
+    name: Secret Scan (GL-04)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

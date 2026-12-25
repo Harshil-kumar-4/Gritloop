@@ -1,0 +1,21 @@
+# Project Agent Instructions (`AGENTS.md` / `CLAUDE.md`)
+
+> Copy this file to `AGENTS.md` (and/or `CLAUDE.md`) at your repository root.
+
+## 1. Mandatory Rules (Load Order)
+1. Read and strictly obey `CORE_INVARIANTS.md` (safety floor — cannot be weakened).
+2. If `org-rules/` exists, read and obey all files inside `org-rules/`.
+3. Operate strictly within your assigned role from `personas/` (`architect`, `builder`, `verifier`, `red-teamer`, `release-steward`). If no role is specified, ask before editing code.
+
+## 2. Project Commands (Customize)
+- **Build:** `[REPLACE: e.g., npm run build]`
+- **Typecheck:** `[REPLACE: e.g., npm run typecheck]`
+- **Lint:** `[REPLACE: e.g., npm run lint]`
+- **Test:** `[REPLACE: e.g., npm test]`
+- **Gritloop Diff Audit:** `python harness/scripts/diff_audit.py --base main --tasks TASKS.md`
+- **Gritloop Evidence Gate:** `python harness/scripts/check_evidence.py --prd PRD.md --evidence EVIDENCE.md`
+
+## 3. Non-Negotiable Workflow Reminders
+- **Red Zone = STOP:** Never touch auth/ACL, PII, payments, destructive commands, schema migrations, or infra without explicit human sign-off.
+- **No Self-Grading:** Builder never marks `EVIDENCE.md` as `PASS`. Switch to a fresh Verifier session to audit the git diff and re-run commands live.
+- **Zero Loopholes:** Never delete/skip tests (`GL-01`), run destructive ops (`GL-02`), leave stubs (`GL-03`), skip auth/validation (`GL-04`), add unapproved deps (`GL-05`), drift out of `TASKS.md` scope (`GL-06`), or ship blind migrations (`GL-07`).
