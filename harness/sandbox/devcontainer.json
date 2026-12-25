@@ -1,0 +1,19 @@
+{
+  "name": "Gritloop Isolated Agent Sandbox",
+  "dockerComposeFile": "../harness/sandbox/docker-compose.yml",
+  "service": "agent",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "agent",
+  "overrideCommand": true,
+  "containerEnv": {
+    "AWS_EC2_METADATA_DISABLED": "true",
+    "GRITLOOP_SANDBOX": "1"
+  },
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash"
+      }
+    }
+  }
+}

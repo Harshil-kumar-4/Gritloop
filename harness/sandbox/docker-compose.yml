@@ -1,0 +1,67 @@
+# Hardened Gritloop Agent Sandbox (GL-02 / GL-09 / GL-10)
+# - `agent` sits ONLY on `sandbox_internal` (internal: true -> zero direct internet).
+# - Outbound registry access flows exclusively through `egress-proxy` allowlist.
+# - Authority files (CORE_INVARIANTS.md, AGENTS.md, org-rules, harness, locked specs)
+#   are mounted READ-ONLY (:ro) so the agent physically cannot tamper with them at OS level.
+# - Ephemeral PostgreSQL uses a disposable non-superuser test database (zero prod creds).
+
+services:
+  egress-proxy:
+    image: python:3.12-slim-bookworm
+    command: ["python3", "/proxy/egress_proxy.py", "--bind", "0.0.0.0", "--port", "3128"]
+    volumes:
+      - ./egress_proxy.py:/proxy/egress_proxy.py:ro
+    networks:
+      - sandbox_internal
+      - sandbox_egress
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+
+  ephemeral-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: gritloop_ephemeral
+      POSTGRES_USER: agent_test
+      POSTGRES_PASSWORD: ephemeral_local_only_not_prod
+    tmpfs:
+      - /var/lib/postgresql/data
+    networks:
+      - sandbox_internal
+    security_opt:
+      - no-new-privileges:true
+
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      - egress-proxy
+      - ephemeral-db
+    environment:
+      HTTP_PROXY: http://egress-proxy:3128
+      HTTPS_PROXY: http://egress-proxy:3128
+      NO_PROXY: localhost,127.0.0.1,ephemeral-db
+      DATABASE_URL: postgresql://agent_test:ephemeral_local_only_not_prod@ephemeral-db:5432/gritloop_ephemeral
+      GRITLOOP_PERSONA: builder
+    volumes:
+      - ../..:/workspace:rw
+      # Physically enforce Read-Only authority boundary inside container:
+      - ../../CORE_INVARIANTS.md:/workspace/CORE_INVARIANTS.md:ro
+      - ../../AGENTS.md:/workspace/AGENTS.md:ro
+      - ../../harness:/workspace/harness:ro
+      - ../../personas:/workspace/personas:ro
+    networks:
+      - sandbox_internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tty: true
+    stdin_open: true
+
+networks:
+  sandbox_internal:
+    internal: true
+  sandbox_egress:
+    driver: bridge
