@@ -11,6 +11,8 @@ Gritloop is a living, stack-agnostic engineering standard. Contributions that ti
 
 ## How to Submit a New Loophole (`GL-14+`)
 
+You can propose a new loophole via [GitHub Issues](https://github.com/Harshil-kumar-4/Gritloop/issues/new/choose) or open a pull request directly at [Harshil-kumar-4/Gritloop](https://github.com/Harshil-kumar-4/Gritloop/pulls):
+
 1. Pick the next sequential ID in [`loopholes/README.md`](loopholes/README.md).
 2. Create `loopholes/GL-XX-short-slug.md` following the 6-section R&D card format (Failure Mode, Real-World Symptom, Behavioral Layer, Structural Layer, Detection Signals, Verification Test).
 3. Add a matching detector + unit test in [`harness/scripts/diff_audit.py`](harness/scripts/diff_audit.py) or [`harness/scripts/command_guard.py`](harness/scripts/command_guard.py) and [`harness/tests/test_harness.py`](harness/tests/test_harness.py) whenever mechanically detectable.

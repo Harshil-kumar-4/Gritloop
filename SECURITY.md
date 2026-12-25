@@ -21,7 +21,7 @@ Because local markdown rules and client-side hooks can be bypassed by a compromi
 If you discover a bypass in `harness/scripts/`, a fail-open condition in `harness/ci/`, or a new repeatable coding-agent loophole (`GL-XX`):
 
 1. **Do not** open a public issue with an active exploit against a live system.
-2. Report privately via GitHub Security Advisories (or contact the repository maintainers directly) with:
+2. Report privately via [GitHub Security Advisories](https://github.com/Harshil-kumar-4/Gritloop/security/advisories/new) (or contact `@Harshil-kumar-4` directly) with:
    - Exact affected file and line(s)
    - Minimal reproducible diff, command, or input demonstrating the bypass
    - Expected fail-closed behavior vs. observed result

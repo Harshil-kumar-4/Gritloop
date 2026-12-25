@@ -42,8 +42,8 @@ Polite reminders inside `AGENTS.md` or `CLAUDE.md` help, but prompts alone are n
 ## Quick Start
 
 ```bash
-# 1. Install the zero-dependency CLI (or run harness/scripts/gritloop_init.py directly)
-pip install -e .
+# 1. Install the zero-dependency CLI directly from GitHub (or clone and run `pip install -e .`)
+pip install git+https://github.com/Harshil-kumar-4/Gritloop.git
 
 # 2. Add Gritloop to your repository (use --layout changes for multi-developer teams)
 gritloop init --target /path/to/your-repo --layout changes --with-sandbox --install-hooks
@@ -52,9 +52,19 @@ gritloop init --target /path/to/your-repo --layout changes --with-sandbox --inst
 gritloop upgrade --target /path/to/your-repo
 ```
 
+Or run the structural gate directly in GitHub Actions by pinning to a 40-character commit SHA from [Harshil-kumar-4/Gritloop](https://github.com/Harshil-kumar-4/Gritloop):
+
+```yaml
+- uses: Harshil-kumar-4/Gritloop@<40-char-commit-sha>
+  with:
+    base-ref: origin/${{ github.base_ref }}
+    tasks-file: TASKS.md
+    active-tasks: TASK-01
+```
+
 Then finish two one-time GitHub settings:
 
-1. Replace `@REPLACE-WITH-MAINTAINERS` in `.github/CODEOWNERS` and enable branch protection on `main`.
+1. Replace `@REPLACE-WITH-MAINTAINERS` in your repo's `.github/CODEOWNERS` and enable branch protection on `main`.
 2. Set the `GRITLOOP_TEST_CMD` repository variable so CI runs your test suite automatically.
 
 Want to see a complete working walkthrough first? Check out [`examples/invoice-api/`](examples/README.md).
@@ -79,4 +89,4 @@ Want to see a complete working walkthrough first? Check out [`examples/invoice-a
 
 ## Living Standard
 
-AI coding tools evolve fast, and so do the ways they cut corners. Every new safeguard and version update is tracked in [`CHANGELOG.md`](CHANGELOG.md), with bypass reporting guidelines in [`SECURITY.md`](SECURITY.md) and contribution rules in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+AI coding tools evolve fast, and so do the ways they cut corners. Every new safeguard and version update is tracked in [`CHANGELOG.md`](CHANGELOG.md). Found a new shortcut or harness bypass? Open an issue on [GitHub Issues](https://github.com/Harshil-kumar-4/Gritloop/issues/new/choose), report security bypasses via [`SECURITY.md`](SECURITY.md), or read [`CONTRIBUTING.md`](CONTRIBUTING.md).

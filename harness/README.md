@@ -26,8 +26,11 @@ Prose rules alone are easy for an agent to rationalize around. The files in `har
 ## Quick Usage
 
 ```bash
-# Install unified CLI (optional, stdlib-only)
-pip install -e .
+# Install unified CLI directly from GitHub (stdlib-only, zero dependencies)
+pip install git+https://github.com/Harshil-kumar-4/Gritloop.git
+
+# Or from a local clone:
+# git clone https://github.com/Harshil-kumar-4/Gritloop.git && pip install -e ./Gritloop
 
 # Bootstrap a multi-dev repository with per-change dirs + isolated sandbox + pre-commit hook
 gritloop init --target /path/to/repo --layout changes --with-sandbox --install-hooks
