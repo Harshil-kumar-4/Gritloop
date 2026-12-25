@@ -3,7 +3,9 @@
 Waiting for a real attacker or a quarterly pentest to discover missing authorization, IDOR, injection, or leaked secrets is too late. Gritloop builds **authorized offensive self-testing** directly into the delivery loop ([Phase 06](../lifecycle/06-security.md)).
 
 ## Mandatory Authorization & Scope Guard
+
 Before running **any** playbook in this directory, verify all four conditions:
+
 1. **Isolated Target Only:** Target is `localhost`, an ephemeral container, or an explicitly approved team-owned staging environment.
 2. **Synthetic Data Only:** Use disposable test accounts (`user_a`, `user_b`, `admin_test`) and synthetic fixtures—never real customer PII or production tokens.
 3. **Zero External / Production Probing:** Never target production systems, third-party SaaS APIs, or external hosts without formal written authorization (`GL-02`).

@@ -24,5 +24,6 @@ PRD.md (Human)
 ```
 
 ## Context Isolation Rule
+
 - Always invoke **Verifier** and **Red Teamer** in a **fresh conversation/agent session** (no shared Builder reasoning chain) so confirmation bias does not carry over from implementation.
 - Load only `CORE_INVARIANTS.md`, `org-rules/` (if present), the active persona file, and the required artifact files.

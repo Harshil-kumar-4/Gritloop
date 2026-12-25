@@ -8,6 +8,7 @@
 ---
 
 ## Locked Files (Read-Only for Builder — `GL-01`)
+
 - `[tests/acceptance/feature.spec.*]`
 - `[.github/workflows/*]`
 - `[org-rules/*]`
@@ -17,6 +18,7 @@
 ## Execution Plan
 
 ### `TASK-01`: [Short imperative title]
+
 - **Status:** `[ ] Pending | [ ] In Progress | [ ] Built | [ ] Verified`
 - **Linked Requirements:** `REQ-01`
 - **Risk Zone:** `Green` *(or `Red — Human Approval Required`)*
@@ -26,6 +28,7 @@
 - **Done Check:** `[Exact command/test proving TASK-01 works]`
 
 ### `TASK-02`: [Short imperative title]
+
 - **Status:** `[ ] Pending | [ ] In Progress | [ ] Built | [ ] Verified`
 - **Linked Requirements:** `REQ-02`, `REQ-03`
 - **Risk Zone:** `Red — Human Approval Required`
@@ -35,6 +38,7 @@
 - **Done Check:** `[Exact command/test including 401/403 negative assertions]`
 
 ### `TASK-03`: [Schema migration / ops wiring — if applicable]
+
 - **Status:** `[ ] Pending | [ ] In Progress | [ ] Built | [ ] Verified`
 - **Linked Requirements:** `REQ-01`
 - **Risk Zone:** `Red — Human Approval Required`
@@ -45,5 +49,7 @@
 ---
 
 ## Scope Change Log
-*If Builder discovers an out-of-scope file must change, STOP and log an approved update here before editing.*
+
+If Builder discovers an out-of-scope file must change, STOP and log an approved update here before editing:
+
 - `[Date]` — `[Reason]` — Approved by `[Human/Architect]`

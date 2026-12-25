@@ -19,6 +19,7 @@ Every coding-agent horror story is a reproducible failure mode with an underlyin
 ## Adding a New Loophole (`GL-08+`)
 
 When a new model or coding-agent harness exhibits a repeatable cheat or failure mode, add a new file `loopholes/GL-XX-short-slug.md` with these 6 sections:
+
 1. **Failure Mode** — What the agent does and the reward/shortcut incentive causing it.
 2. **Real-World Symptom** — Concrete diff, log, or runtime pattern.
 3. **Behavioral Layer** — Persona responsibility and checklist rule.

@@ -17,10 +17,13 @@ Prose rules alone are easy for an agent to rationalize around. The files in `har
 ## Quick Usage
 
 ### 1. Run Diff Audit Locally (Against `main`)
+
 ```bash
 python harness/scripts/diff_audit.py --base main --tasks TASKS.md
 ```
+
 Optional flags:
+
 - `--task TASK-01` — Restrict allowed file paths strictly to `TASK-01` in `TASKS.md`.
 - `--locked-path "tests/acceptance/*"` — Add extra read-only glob locks (repeatable).
 - `--allowed-path "src/feature/*"` — Add explicit allowed file globs (repeatable).
@@ -28,28 +31,34 @@ Optional flags:
 - `--json` — Emit machine-readable JSON findings for CI annotations.
 
 ### 2. Verify PRD -> Evidence Traceability
+
 ```bash
 python harness/scripts/check_evidence.py --prd PRD.md --evidence EVIDENCE.md
 ```
 
 ### 3. Guard Shell Commands (`GL-02` Pre-Tool Hook)
+
 ```bash
 python harness/scripts/command_guard.py --cmd "git status"
 echo '{"tool_input":{"command":"git push --force origin main"}}' | python harness/scripts/command_guard.py --stdin
 ```
-*(Returns `0` when allowed, `2` when blocked by `GL-02`.)*
+
+Returns `0` when allowed, `2` when blocked by `GL-02`.
 
 ### 4. Install Local Pre-Commit Hook
+
 ```bash
 cp harness/hooks/pre-commit.sh .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 ```
 
 ### 5. Run Harness Self-Tests
+
 ```bash
 python -m unittest discover -s harness/tests -v
 ```
 
 ## Exit Codes
+
 - `0` — Clean pass (zero blocking findings).
 - `1` — One or more Gritloop loophole violations detected (blocks merge/CI).
 - `2` — Usage or input error (missing file, invalid git ref).

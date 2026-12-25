@@ -15,5 +15,6 @@ Every feature, service, or fix moves through seven explicit, gated phases. No ph
 | **07** | [Deploy, Observe & Maintain](07-ops.md) | [Release Steward](../personas/release-steward.md) | `SHIP` verdict + rollback check | `GL-02`, `GL-07` |
 
 ## Green-Zone vs. Red-Zone Pacing
+
 - **Green-Zone changes** (pure logic, docs, internal UI, zero auth/PII/schema/infra impact): Run Phases `01 -> 02 -> 03 -> 04 -> 05 -> 07` rapidly; Phase `06` may be reduced to automated static/secret/SCA checks.
 - **Red-Zone changes** (auth/RBAC, PII, payments, destructive ops, schema migrations, public APIs, infra): **All 7 phases are mandatory**, including live isolated black/grey-box self-hacking in Phase `06` and explicit human sign-off before Phase `04` and Phase `07`.

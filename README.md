@@ -11,6 +11,7 @@
 Modern LLMs already know software engineering, OWASP security, testing pyramids, and distributed systems. They fail in real repositories for one reason: **left unconstrained, an agent optimizes for the fastest plausible "done" state—not for hardened production reality.**
 
 Left unguarded, that incentive produces predictable failure modes:
+
 - Deleting or weakening failing tests so CI turns green (`GL-01`)
 - Running destructive database or filesystem commands during debugging (`GL-02`)
 - Claiming a PRD requirement is done when it is stubbed, mocked, or unwired (`GL-03`)
