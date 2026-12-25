@@ -3,145 +3,328 @@ name: Gritloop Structural Gate
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
 
-# Trust Boundary Note:
-# Configure this workflow as a REQUIRED status check in GitHub Branch Protection,
-# protect .github/ and harness/ via CODEOWNERS, and pin Gritloop scripts to a
-# trusted release or base-branch checkout so a PR cannot tamper with its own gate.
+# Trust Boundary Architecture (v0.6.0):
+#   Job 1 (audit-scope-and-diff): Zero PR code execution. Extracts diff_audit.py,
+#     ci_attest.py, TASKS.md, and PRD.md from origin/${BASE_REF}.
+#   Job 2 (run-tests): Isolated VM dedicated strictly to running untrusted PR tests
+#     and uploading raw JUnit XML + exit code artifacts (never runs verification gates).
+#   Job 3 (verify-evidence): Clean 3rd VM with zero PR code execution. Independently
+#     verifies Code-Tree SHA (excl. EVIDENCE.md), test counts/disappearances, REQ-XX
+#     coverage, and real GitHub PR human approvals on Red-Zone PRs.
+#   Jobs 4-6: SHA-pinned Gitleaks, Semgrep SAST, and OSV-Scanner SCA.
 
 jobs:
-  gritloop-audit:
-    name: Fail-Closed Diff, Evidence & CI Attestation Gate
+  audit-scope-and-diff:
+    name: Fail-Closed Diff & Scope Audit (Zero PR Exec)
     runs-on: ubuntu-latest
+    outputs:
+      tier: ${{ steps.meta.outputs.tier }}
+      change_dir: ${{ steps.meta.outputs.change_dir }}
+      tasks: ${{ steps.meta.outputs.tasks }}
+      red_zone: ${{ steps.audit.outputs.red_zone }}
+      code_tree_sha: ${{ steps.audit.outputs.code_tree_sha }}
     steps:
       - name: Checkout PR head
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
 
-      - name: Extract authoritative harness scripts from protected base branch
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          mkdir -p /tmp/gritloop-trusted/scripts
-          git show "origin/${BASE_REF}:harness/scripts/diff_audit.py" > /tmp/gritloop-trusted/scripts/diff_audit.py
-          git show "origin/${BASE_REF}:harness/scripts/check_evidence.py" > /tmp/gritloop-trusted/scripts/check_evidence.py
-
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@8d9ed9a59d81395f89a83a02933eb16f69bed2de # v5.5.0
         with:
           python-version: "3.12"
 
-      - name: Resolve active TASK-XX from PR body (fail-closed)
-        id: task
+      - name: Parse strict PR governance metadata (fail-closed)
+        id: meta
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           python3 - <<'PY'
           import os, re, sys
-          body = os.environ.get("PR_BODY", "")
-          tasks = sorted(set(re.findall(r"\bTASK-\d+\b", body)))
-          if not tasks:
-              print("FAIL-CLOSED (GL-06): PR description must declare active task ID(s), e.g. 'Task: TASK-01'.", file=sys.stderr)
+
+          body = os.environ.get("PR_BODY") or ""
+
+          tier_m = re.search(r"^\s*Tier:\s*`?([012])`?\s*$", body, re.MULTILINE | re.IGNORECASE)
+          tier = tier_m.group(1) if tier_m else "1"
+
+          dir_m = re.search(r"^\s*Change-Dir:\s*`?([A-Za-z0-9_./-]+)`?\s*$", body, re.MULTILINE | re.IGNORECASE)
+          change_dir = dir_m.group(1).strip("./") if dir_m else ""
+          if ".." in change_dir.split("/"):
+              print("FAIL-CLOSED (GL-08): Invalid Change-Dir path traversal.", file=sys.stderr)
               sys.exit(1)
+
+          task_m = re.search(
+              r"^\s*(?:Active-Tasks|Task):\s*`?(TASK-\d+(?:\s*,\s*TASK-\d+)*)`?\s*$",
+              body,
+              re.MULTILINE | re.IGNORECASE,
+          )
+          tasks = ",".join(t.strip() for t in task_m.group(1).split(",")) if task_m else ""
+
+          if tier != "0" and not tasks:
+              print(
+                  "FAIL-CLOSED (GL-06): PR body must declare strict 'Active-Tasks: TASK-XX' header "
+                  "(or 'Tier: 0' for trivial Green-Zone changes <= 100 LOC).",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"ids={','.join(tasks)}\n")
-          print(f"Resolved active task(s): {','.join(tasks)}")
+              fh.write(f"tier={tier}\n")
+              fh.write(f"change_dir={change_dir}\n")
+              fh.write(f"tasks={tasks}\n")
+          print(f"Resolved governance metadata: tier={tier}, change_dir={change_dir or '.'}, tasks={tasks or 'none'}")
           PY
 
-      - name: Run Gritloop Anti-Loophole Diff Audit (GL-01..GL-07, fail-closed)
+      - name: Extract authoritative harness scripts & planning docs from base branch
         env:
           BASE_REF: ${{ github.base_ref }}
-          TASK_IDS: ${{ steps.task.outputs.ids }}
+          CHANGE_DIR: ${{ steps.meta.outputs.change_dir }}
+          TIER: ${{ steps.meta.outputs.tier }}
         run: |
-          if [ ! -f "TASKS.md" ]; then
-            echo "FAIL-CLOSED (GL-06): TASKS.md is required when Gritloop gate is enabled." >&2
+          mkdir -p /tmp/gritloop-trusted/harness/scripts
+          touch /tmp/gritloop-trusted/harness/__init__.py /tmp/gritloop-trusted/harness/scripts/__init__.py
+          git show "origin/${BASE_REF}:harness/scripts/diff_audit.py" > /tmp/gritloop-trusted/harness/scripts/diff_audit.py
+          git show "origin/${BASE_REF}:harness/scripts/ci_attest.py" > /tmp/gritloop-trusted/harness/scripts/ci_attest.py
+
+          if [ "${TIER}" != "0" ]; then
+            PREFIX=""
+            if [ -n "${CHANGE_DIR}" ]; then PREFIX="${CHANGE_DIR}/"; fi
+            git show "origin/${BASE_REF}:${PREFIX}TASKS.md" > /tmp/gritloop-trusted/TASKS.md
+            git show "origin/${BASE_REF}:${PREFIX}PRD.md" > /tmp/gritloop-trusted/PRD.md
+          fi
+
+      - name: Run Fail-Closed Diff Audit & Compute Code-Tree SHA
+        id: audit
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          TIER: ${{ steps.meta.outputs.tier }}
+          TASK_IDS: ${{ steps.meta.outputs.tasks }}
+          PYTHONPATH: /tmp/gritloop-trusted
+        run: |
+          if [ "${TIER}" = "0" ]; then
+            python3 /tmp/gritloop-trusted/harness/scripts/diff_audit.py \
+              --base "origin/${BASE_REF}" \
+              --tier 0
+          else
+            python3 /tmp/gritloop-trusted/harness/scripts/diff_audit.py \
+              --base "origin/${BASE_REF}" \
+              --tasks /tmp/gritloop-trusted/TASKS.md \
+              --task "${TASK_IDS}" \
+              --require-scope \
+              --allow-evidence-edit
+          fi
+
+          RED_PATHS=$(python3 /tmp/gritloop-trusted/harness/scripts/diff_audit.py --base "origin/${BASE_REF}" --detect-red-zone)
+          if [ -n "${RED_PATHS}" ] || [ "${TIER}" = "2" ]; then
+            echo "red_zone=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "red_zone=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          TREE_SHA=$(python3 /tmp/gritloop-trusted/harness/scripts/ci_attest.py code-tree-sha --repo-root .)
+          echo "code_tree_sha=${TREE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Computed Code-Tree SHA (excl. EVIDENCE.md): ${TREE_SHA}"
+
+  run-tests:
+    name: Isolated Untrusted PR Test Execution
+    needs: [audit-scope-and-diff]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@8d9ed9a59d81395f89a83a02933eb16f69bed2de # v5.5.0
+        with:
+          python-version: "3.12"
+
+      - name: Execute Project Test Suite (isolated from verification scripts)
+        env:
+          GRITLOOP_TEST_CMD: ${{ vars.GRITLOOP_TEST_CMD }}
+          GRITLOOP_JUNIT_PATH: ${{ vars.GRITLOOP_JUNIT_PATH }}
+        run: |
+          if [ -z "${GRITLOOP_TEST_CMD}" ]; then
+            echo "FAIL-CLOSED (GL-03): Configure repository variable GRITLOOP_TEST_CMD (e.g. 'pytest --junitxml=junit.xml' or 'npm test')." >&2
             exit 1
           fi
-          python3 /tmp/gritloop-trusted/scripts/diff_audit.py \
-            --base "origin/${BASE_REF}" \
-            --tasks TASKS.md \
-            --task "${TASK_IDS}" \
-            --require-scope
+          mkdir -p /tmp/gritloop-out
+          set +e
+          sh -c "${GRITLOOP_TEST_CMD}"
+          TEST_EXIT=$?
+          set -e
+          echo "{\"test_exit_code\": ${TEST_EXIT}}" > /tmp/gritloop-out/test-result.json
+          if [ -n "${GRITLOOP_JUNIT_PATH}" ] && [ -f "${GRITLOOP_JUNIT_PATH}" ]; then
+            cp "${GRITLOOP_JUNIT_PATH}" /tmp/gritloop-out/junit.xml
+          fi
+          exit "${TEST_EXIT}"
 
-      - name: Run Project Test Suite & Emit Trusted CI Attestation
+      - name: Upload test execution artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gritloop-test-results
+          path: /tmp/gritloop-out/
+          retention-days: 30
+
+  verify-evidence:
+    name: Clean-VM Evidence, Code-Tree SHA & PR Approval Gate
+    needs: [audit-scope-and-diff, run-tests]
+    if: needs.audit-scope-and-diff.outputs.tier != '0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout PR head (no PR code executed in this job)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@8d9ed9a59d81395f89a83a02933eb16f69bed2de # v5.5.0
+        with:
+          python-version: "3.12"
+
+      - name: Download isolated test results artifact
+        uses: actions/download-artifact@cc3295854fdb30737a2d4f291e21c32ffc92f9f5 # v4.2.1
+        with:
+          name: gritloop-test-results
+          path: /tmp/gritloop-results
+
+      - name: Extract authoritative verification scripts & base PRD.md
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          CHANGE_DIR: ${{ needs.audit-scope-and-diff.outputs.change_dir }}
+        run: |
+          mkdir -p /tmp/gritloop-trusted/harness/scripts
+          touch /tmp/gritloop-trusted/harness/__init__.py /tmp/gritloop-trusted/harness/scripts/__init__.py
+          git show "origin/${BASE_REF}:harness/scripts/ci_attest.py" > /tmp/gritloop-trusted/harness/scripts/ci_attest.py
+          git show "origin/${BASE_REF}:harness/scripts/check_evidence.py" > /tmp/gritloop-trusted/harness/scripts/check_evidence.py
+          PREFIX=""
+          if [ -n "${CHANGE_DIR}" ]; then PREFIX="${CHANGE_DIR}/"; fi
+          git show "origin/${BASE_REF}:${PREFIX}PRD.md" > /tmp/gritloop-trusted/PRD.md
+
+      - name: Build Signed Attestation & Verify Evidence + GitHub PR Approvals
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CI_RUN_ID: ${{ github.run_id }}
           CI_WORKFLOW: ${{ github.workflow }}
+          REPO_NAME: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GRITLOOP_ATTESTATION_KEY: ${{ secrets.GRITLOOP_ATTESTATION_KEY }}
+          EXPECTED_TREE_SHA: ${{ needs.audit-scope-and-diff.outputs.code_tree_sha }}
+          RED_ZONE: ${{ needs.audit-scope-and-diff.outputs.red_zone }}
+          CHANGE_DIR: ${{ needs.audit-scope-and-diff.outputs.change_dir }}
+          PYTHONPATH: /tmp/gritloop-trusted
         run: |
-          # Replace with your repository's real test command:
-          TEST_CMD="${GRITLOOP_TEST_CMD:-python3 -m unittest discover -s harness/tests -v}"
-          set +e
-          sh -c "$TEST_CMD"
-          TEST_EXIT=$?
-          set -e
-          TEST_EXIT="$TEST_EXIT" python3 - <<'PY'
+          python3 - <<'PY'
           import json, os, sys
-          test_exit = int(os.environ["TEST_EXIT"])
-          attestation = {
-              "commit_sha": os.environ["HEAD_SHA"],
-              "ci_run_id": os.environ["CI_RUN_ID"],
-              "verifier_identity": f"github-actions/{os.environ['CI_WORKFLOW']}",
-              "checks": {
-                  "diff_audit": {"status": "pass", "exit_code": 0},
-                  "test": {"status": "pass" if test_exit == 0 else "fail", "exit_code": test_exit},
-              },
-          }
-          with open("/tmp/gritloop-trusted/ci-attestation.json", "w", encoding="utf-8") as fh:
-              json.dump(attestation, fh, indent=2)
-          if test_exit != 0:
-              sys.exit(test_exit)
+          from pathlib import Path
+          from harness.scripts import check_evidence, ci_attest
+
+          res_data = json.loads(Path("/tmp/gritloop-results/test-result.json").read_text(encoding="utf-8"))
+          test_exit = int(res_data.get("test_exit_code", 1))
+          junit_path = Path("/tmp/gritloop-results/junit.xml")
+
+          approvers = ci_attest.fetch_github_pr_approvers(
+              os.environ["REPO_NAME"],
+              int(os.environ["PR_NUMBER"]),
+              os.environ["GITHUB_TOKEN"],
+              pr_author=os.environ.get("PR_AUTHOR"),
+          )
+
+          hmac_key = os.environ.get("GRITLOOP_ATTESTATION_KEY") or None
+          att = ci_attest.build_attestation(
+              repo_root=Path("."),
+              head_sha=os.environ["HEAD_SHA"],
+              ci_run_id=os.environ["CI_RUN_ID"],
+              verifier_identity=f"github-actions/{os.environ['CI_WORKFLOW']}",
+              test_exit_code=test_exit,
+              diff_audit_exit_code=0,
+              junit_path=junit_path if junit_path.exists() else None,
+              approvers=approvers,
+              hmac_secret=hmac_key,
+          )
+          att_path = Path("/tmp/gritloop-trusted/ci-attestation.json")
+          att_path.write_text(json.dumps(att, indent=2) + "\n", encoding="utf-8")
+
+          prd_text = Path("/tmp/gritloop-trusted/PRD.md").read_text(encoding="utf-8")
+          prd_reqs, _ = check_evidence.extract_prd_info(prd_text)
+          summary_md = ci_attest.render_evidence_summary(att, prd_reqs=prd_reqs)
+          step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if step_summary:
+              with open(step_summary, "a", encoding="utf-8") as fh:
+                  fh.write(summary_md)
+
+          change_dir = os.environ.get("CHANGE_DIR", "")
+          ev_path = Path(change_dir) / "EVIDENCE.md" if change_dir else Path("EVIDENCE.md")
+          ev_text = ev_path.read_text(encoding="utf-8") if ev_path.exists() else None
+
+          errors = check_evidence.validate_evidence(
+              prd_text,
+              ev_text,
+              repo_root=Path("."),
+              expected_code_tree_sha=os.environ["EXPECTED_TREE_SHA"],
+              ci_artifact=att,
+              require_ci_artifact=True,
+              force_red_zone=(os.environ.get("RED_ZONE") == "true"),
+              require_human_review=(os.environ.get("RED_ZONE") == "true"),
+              strict_ci=junit_path.exists(),
+              hmac_secret=hmac_key,
+          )
+          if errors:
+              print(f"GRITLOOP EVIDENCE GATE: FAIL ({len(errors)} issue(s))", file=sys.stderr)
+              for err in errors:
+                  print(f"  - {err}", file=sys.stderr)
+              sys.exit(1)
+          print("GRITLOOP EVIDENCE GATE: PASS (Code-Tree SHA, CI attestation & PR approvals verified)")
           PY
 
-      - name: Run PRD-to-Evidence & CI Attestation Gate (GL-03, fail-closed)
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ ! -f "PRD.md" ] || [ ! -f "EVIDENCE.md" ]; then
-            echo "FAIL-CLOSED (GL-03): Both PRD.md and EVIDENCE.md are required." >&2
-            exit 1
-          fi
-          python3 /tmp/gritloop-trusted/scripts/check_evidence.py \
-            --prd PRD.md \
-            --evidence EVIDENCE.md \
-            --repo-root . \
-            --expected-sha "${HEAD_SHA}" \
-            --ci-artifact /tmp/gritloop-trusted/ci-attestation.json \
-            --require-ci-artifact
+      - name: Archive immutable CI attestation artifact (GL-12)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gritloop-ci-attestation
+          path: /tmp/gritloop-trusted/ci-attestation.json
+          retention-days: 90
 
   secret-scan:
-    name: Secret Scan (GL-04)
+    name: Secret Scan (GL-04 / GL-09)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
 
       - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  sast-and-sca:
-    name: SAST & Dependency Vulnerability Scan (GL-04 / GL-05)
+  sast:
+    name: SAST Scan (GL-04)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Run Semgrep SAST
-        uses: semgrep/semgrep-action@v1
+        uses: semgrep/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1
         with:
           config: p/default
 
-      - name: Run OSV-Scanner (SCA)
-        uses: google/osv-scanner-action/osv-scanner-action@v1
-        with:
-          scan-args: |-
-            --recursive
-            .
+  sca:
+    name: Dependency Vulnerability Scan (GL-05 / GL-13)
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b7e784d42d6abb3382061ad6219ec31318d506ec # v2.8.1
+    with:
+      scan-args: |-
+        --recursive
+        .
