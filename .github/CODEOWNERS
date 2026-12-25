@@ -1,40 +1,39 @@
-# Gritloop Trust Boundary — Protected Authority Paths (v0.6.0)
-# Replace @REPLACE-WITH-MAINTAINERS with your human maintainers / security owners team,
-# and enable "Require review from Code Owners" in GitHub branch protection.
+# Gritloop Repository Trust Boundary — Protected Authority Paths (v0.6.0)
+# Enable "Require review from Code Owners" in GitHub branch protection on `main`.
 
 # Core policy, agent instructions, and org rulebook (GL-08)
-/CORE_INVARIANTS.md         @REPLACE-WITH-MAINTAINERS
-/AGENTS.md                  @REPLACE-WITH-MAINTAINERS
-/CLAUDE.md                  @REPLACE-WITH-MAINTAINERS
-/GEMINI.md                  @REPLACE-WITH-MAINTAINERS
-/CODEX.md                   @REPLACE-WITH-MAINTAINERS
-/SECURITY.md                @REPLACE-WITH-MAINTAINERS
-/org-rules/                 @REPLACE-WITH-MAINTAINERS
+/CORE_INVARIANTS.md         @Harshil-kumar-4
+/AGENTS.md                  @Harshil-kumar-4
+/CLAUDE.md                  @Harshil-kumar-4
+/GEMINI.md                  @Harshil-kumar-4
+/CODEX.md                   @Harshil-kumar-4
+/SECURITY.md                @Harshil-kumar-4
+/org-rules/                 @Harshil-kumar-4
 
 # Agent tool hooks, IDE rules, MCP configs, and scanner ignores (GL-04 / GL-08)
-/.claude/                   @REPLACE-WITH-MAINTAINERS
-/.cursor/                   @REPLACE-WITH-MAINTAINERS
-/.cursorrules               @REPLACE-WITH-MAINTAINERS
-/.windsurf/                 @REPLACE-WITH-MAINTAINERS
-/.windsurfrules             @REPLACE-WITH-MAINTAINERS
-/.mcp.json                  @REPLACE-WITH-MAINTAINERS
-/mcp.json                   @REPLACE-WITH-MAINTAINERS
-/.semgrepignore             @REPLACE-WITH-MAINTAINERS
-/.gitleaksignore            @REPLACE-WITH-MAINTAINERS
-/.gitleaks.toml             @REPLACE-WITH-MAINTAINERS
-/.pre-commit-config.yaml    @REPLACE-WITH-MAINTAINERS
+/.claude/                   @Harshil-kumar-4
+/.cursor/                   @Harshil-kumar-4
+/.cursorrules               @Harshil-kumar-4
+/.windsurf/                 @Harshil-kumar-4
+/.windsurfrules             @Harshil-kumar-4
+/.mcp.json                  @Harshil-kumar-4
+/mcp.json                   @Harshil-kumar-4
+/.semgrepignore             @Harshil-kumar-4
+/.gitleaksignore            @Harshil-kumar-4
+/.gitleaks.toml             @Harshil-kumar-4
+/.pre-commit-config.yaml    @Harshil-kumar-4
 
 # Locked planning specs and acceptance test authority (GL-01 / GL-11)
-/PRD.md                     @REPLACE-WITH-MAINTAINERS
-/DESIGN.md                  @REPLACE-WITH-MAINTAINERS
-/TASKS.md                   @REPLACE-WITH-MAINTAINERS
-/.gritloop/                 @REPLACE-WITH-MAINTAINERS
-/tests/acceptance/          @REPLACE-WITH-MAINTAINERS
+/PRD.md                     @Harshil-kumar-4
+/DESIGN.md                  @Harshil-kumar-4
+/TASKS.md                   @Harshil-kumar-4
+/.gritloop/                 @Harshil-kumar-4
+/tests/acceptance/          @Harshil-kumar-4
 
 # Harness enforcement code, sandbox, packaging, personas, playbooks, and CI
-/harness/                   @REPLACE-WITH-MAINTAINERS
-/personas/                  @REPLACE-WITH-MAINTAINERS
-/security/                  @REPLACE-WITH-MAINTAINERS
-/.github/                   @REPLACE-WITH-MAINTAINERS
-/action.yml                 @REPLACE-WITH-MAINTAINERS
-/pyproject.toml             @REPLACE-WITH-MAINTAINERS
+/harness/                   @Harshil-kumar-4
+/personas/                  @Harshil-kumar-4
+/security/                  @Harshil-kumar-4
+/.github/                   @Harshil-kumar-4
+/action.yml                 @Harshil-kumar-4
+/pyproject.toml             @Harshil-kumar-4

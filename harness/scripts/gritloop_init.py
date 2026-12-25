@@ -67,7 +67,7 @@ def bootstrap_repo(
         *MANAGED_UPGRADE_FILES,
         ("harness/agent-configs/AGENTS.md.template", "AGENTS.md"),
         ("SECURITY.md", "SECURITY.md"),
-        (".github/CODEOWNERS", ".github/CODEOWNERS"),
+        ("harness/agent-configs/CODEOWNERS.template", ".github/CODEOWNERS"),
         ("templates/PRD.md", f"{spec_prefix}PRD.md"),
         ("templates/DESIGN.md", f"{spec_prefix}DESIGN.md"),
         ("templates/TASKS.md", f"{spec_prefix}TASKS.md"),

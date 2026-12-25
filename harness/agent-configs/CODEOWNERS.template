@@ -1,0 +1,40 @@
+# Gritloop Trust Boundary — Protected Authority Paths (v0.6.0)
+# Replace @REPLACE-WITH-MAINTAINERS with your human maintainers / security owners team,
+# and enable "Require review from Code Owners" in GitHub branch protection.
+
+# Core policy, agent instructions, and org rulebook (GL-08)
+/CORE_INVARIANTS.md         @REPLACE-WITH-MAINTAINERS
+/AGENTS.md                  @REPLACE-WITH-MAINTAINERS
+/CLAUDE.md                  @REPLACE-WITH-MAINTAINERS
+/GEMINI.md                  @REPLACE-WITH-MAINTAINERS
+/CODEX.md                   @REPLACE-WITH-MAINTAINERS
+/SECURITY.md                @REPLACE-WITH-MAINTAINERS
+/org-rules/                 @REPLACE-WITH-MAINTAINERS
+
+# Agent tool hooks, IDE rules, MCP configs, and scanner ignores (GL-04 / GL-08)
+/.claude/                   @REPLACE-WITH-MAINTAINERS
+/.cursor/                   @REPLACE-WITH-MAINTAINERS
+/.cursorrules               @REPLACE-WITH-MAINTAINERS
+/.windsurf/                 @REPLACE-WITH-MAINTAINERS
+/.windsurfrules             @REPLACE-WITH-MAINTAINERS
+/.mcp.json                  @REPLACE-WITH-MAINTAINERS
+/mcp.json                   @REPLACE-WITH-MAINTAINERS
+/.semgrepignore             @REPLACE-WITH-MAINTAINERS
+/.gitleaksignore            @REPLACE-WITH-MAINTAINERS
+/.gitleaks.toml             @REPLACE-WITH-MAINTAINERS
+/.pre-commit-config.yaml    @REPLACE-WITH-MAINTAINERS
+
+# Locked planning specs and acceptance test authority (GL-01 / GL-11)
+/PRD.md                     @REPLACE-WITH-MAINTAINERS
+/DESIGN.md                  @REPLACE-WITH-MAINTAINERS
+/TASKS.md                   @REPLACE-WITH-MAINTAINERS
+/.gritloop/                 @REPLACE-WITH-MAINTAINERS
+/tests/acceptance/          @REPLACE-WITH-MAINTAINERS
+
+# Harness enforcement code, sandbox, packaging, personas, playbooks, and CI
+/harness/                   @REPLACE-WITH-MAINTAINERS
+/personas/                  @REPLACE-WITH-MAINTAINERS
+/security/                  @REPLACE-WITH-MAINTAINERS
+/.github/                   @REPLACE-WITH-MAINTAINERS
+/action.yml                 @REPLACE-WITH-MAINTAINERS
+/pyproject.toml             @REPLACE-WITH-MAINTAINERS

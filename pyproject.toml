@@ -8,9 +8,16 @@ version = "0.6.0"
 description = "Stack-agnostic anti-loophole engineering harness, pre-tool guards, and CI attestation standard for coding agents."
 readme = "README.md"
 license = { file = "LICENSE" }
+authors = [{ name = "Harshil Kumar Pindikuru" }]
 requires-python = ">=3.10"
 dependencies = []
 keywords = ["ai-agents", "security", "ci", "sdlc", "guardrails", "engineering-standards"]
+
+[project.urls]
+Homepage = "https://github.com/Harshil-kumar-4/Gritloop"
+Repository = "https://github.com/Harshil-kumar-4/Gritloop.git"
+Issues = "https://github.com/Harshil-kumar-4/Gritloop/issues"
+Changelog = "https://github.com/Harshil-kumar-4/Gritloop/blob/main/CHANGELOG.md"
 
 [project.scripts]
 gritloop = "harness.cli:main"

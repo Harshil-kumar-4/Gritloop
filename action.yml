@@ -1,5 +1,9 @@
 name: "Gritloop Structural Audit Gate"
+author: "Harshil Kumar Pindikuru"
 description: "Run immutable, fail-closed GL-01..GL-13 diff audit and Code-Tree SHA calculation directly from a SHA-pinned Gritloop release."
+branding:
+  icon: "shield"
+  color: "blue"
 inputs:
   base-ref:
     description: "Base git ref to diff against (e.g. origin/main)."
