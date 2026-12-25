@@ -1,0 +1,20 @@
+# Gritloop Trust Boundary — Protected Authority Paths
+# Replace @REPLACE-WITH-MAINTAINERS with your human maintainers / security owners team,
+# and enable "Require review from Code Owners" in GitHub branch protection.
+
+# Core policy & agent instructions
+/CORE_INVARIANTS.md         @REPLACE-WITH-MAINTAINERS
+/AGENTS.md                  @REPLACE-WITH-MAINTAINERS
+/SECURITY.md                @REPLACE-WITH-MAINTAINERS
+
+# Harness enforcement code, hooks, CI templates, and tests
+/harness/scripts/           @REPLACE-WITH-MAINTAINERS
+/harness/hooks/             @REPLACE-WITH-MAINTAINERS
+/harness/ci/                @REPLACE-WITH-MAINTAINERS
+/harness/tests/             @REPLACE-WITH-MAINTAINERS
+/harness/agent-configs/     @REPLACE-WITH-MAINTAINERS
+
+# Personas, security playbooks, and repository CI
+/personas/                  @REPLACE-WITH-MAINTAINERS
+/security/                  @REPLACE-WITH-MAINTAINERS
+/.github/                   @REPLACE-WITH-MAINTAINERS

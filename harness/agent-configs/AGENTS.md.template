@@ -1,21 +1,25 @@
 # Project Agent Instructions (`AGENTS.md` / `CLAUDE.md`)
 
-> Copy this file to `AGENTS.md` (and/or `CLAUDE.md`) at your repository root.
+> Copy this file to `AGENTS.md` (and/or `CLAUDE.md`) at your repository root and protect it via `.github/CODEOWNERS` and branch protection.
+> **Trust Model:** Instructions explain the rules; external controls (sandbox permissions, pre-tool hooks, CODEOWNERS, and server-side CI) enforce them.
 
-## 1. Mandatory Rules (Load Order)
-1. Read and strictly obey `CORE_INVARIANTS.md` (safety floor — cannot be weakened).
+## 1. Authoritative Policy & Load Order
+
+1. Read and obey `CORE_INVARIANTS.md` (pinned Gritloop standard version `v0.4.0` — safety floor, cannot be weakened).
 2. If `org-rules/` exists, read and obey all files inside `org-rules/`.
-3. Operate strictly within your assigned role from `personas/` (`architect`, `builder`, `verifier`, `red-teamer`, `release-steward`). If no role is specified, ask before editing code.
+3. Confirm your **active persona** (`personas/architect.md`, `builder.md`, `verifier.md`, `red-teamer.md`, or `release-steward.md`) and **active `TASK-XX` ID** before editing any file.
 
-## 2. Project Commands (Customize)
+## 2. Project & Structural Gate Commands (Customize)
+
 - **Build:** `[REPLACE: e.g., npm run build]`
 - **Typecheck:** `[REPLACE: e.g., npm run typecheck]`
 - **Lint:** `[REPLACE: e.g., npm run lint]`
 - **Test:** `[REPLACE: e.g., npm test]`
-- **Gritloop Diff Audit:** `python harness/scripts/diff_audit.py --base main --tasks TASKS.md`
-- **Gritloop Evidence Gate:** `python harness/scripts/check_evidence.py --prd PRD.md --evidence EVIDENCE.md`
+- **Gritloop Diff Audit (fail-closed):** `python harness/scripts/diff_audit.py --base main --tasks TASKS.md --task TASK-XX`
+- **Gritloop Evidence Gate (CI-bound):** `python harness/scripts/check_evidence.py --prd PRD.md --evidence EVIDENCE.md --repo-root . --ci-artifact ci-attestation.json`
 
-## 3. Non-Negotiable Workflow Reminders
-- **Red Zone = STOP:** Never touch auth/ACL, PII, payments, destructive commands, schema migrations, or infra without explicit human sign-off.
-- **No Self-Grading:** Builder never marks `EVIDENCE.md` as `PASS`. Switch to a fresh Verifier session to audit the git diff and re-run commands live.
-- **Zero Loopholes:** Never delete/skip tests (`GL-01`), run destructive ops (`GL-02`), leave stubs (`GL-03`), skip auth/validation (`GL-04`), add unapproved deps (`GL-05`), drift out of `TASKS.md` scope (`GL-06`), or ship blind migrations (`GL-07`).
+## 3. Execution Guard & External Enforcement Setup
+
+- **Pre-Tool Command Guard (`GL-02`):** Install `harness/agent-configs/claude-settings.json` (into `.claude/settings.json`) or `harness/agent-configs/cursor-hooks.json` (into `.cursor/hooks.json`) so every shell command passes through `command_guard.py --stdin` before execution.
+- **Sandbox Boundary:** Run coding agents inside an isolated container/workspace with zero production credentials and least-privilege ephemeral DB access.
+- **Human Approval Mechanism (Red Zone):** Any touch to auth/ACL, PII, payments, destructive commands, schema migrations, CI workflows, or harness scripts requires explicit human approval + `CODEOWNERS` review.

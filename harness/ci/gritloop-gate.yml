@@ -7,36 +7,99 @@ on:
 permissions:
   contents: read
 
+# Trust Boundary Note:
+# Configure this workflow as a REQUIRED status check in GitHub Branch Protection,
+# protect .github/ and harness/ via CODEOWNERS, and pin Gritloop scripts to a
+# trusted release or base-branch checkout so a PR cannot tamper with its own gate.
+
 jobs:
   gritloop-audit:
-    name: Anti-Loophole Diff & Evidence Gate
+    name: Fail-Closed Diff, Evidence & CI Attestation Gate
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout PR with history
+      - name: Checkout PR head
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Extract authoritative harness scripts from protected base branch
+        run: |
+          mkdir -p /tmp/gritloop-trusted/scripts
+          git show "origin/${{ github.base_ref }}:harness/scripts/diff_audit.py" > /tmp/gritloop-trusted/scripts/diff_audit.py
+          git show "origin/${{ github.base_ref }}:harness/scripts/check_evidence.py" > /tmp/gritloop-trusted/scripts/check_evidence.py
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Run Gritloop Anti-Loophole Diff Audit (GL-01..GL-07)
+      - name: Resolve active TASK-XX from PR body (fail-closed)
+        id: task
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          TASKS_ARG=""
-          if [ -f "TASKS.md" ]; then
-            TASKS_ARG="--tasks TASKS.md"
-          fi
-          python3 harness/scripts/diff_audit.py --base "origin/${{ github.base_ref }}" $TASKS_ARG
+          python3 - <<'PY'
+          import os, re, sys
+          body = os.environ.get("PR_BODY", "")
+          tasks = sorted(set(re.findall(r"\bTASK-\d+\b", body)))
+          if not tasks:
+              print("FAIL-CLOSED (GL-06): PR description must declare active task ID(s), e.g. 'Task: TASK-01'.", file=sys.stderr)
+              sys.exit(1)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"ids={','.join(tasks)}\n")
+          print(f"Resolved active task(s): {','.join(tasks)}")
+          PY
 
-      - name: Run PRD-to-Evidence Traceability Gate (GL-03)
+      - name: Run Gritloop Anti-Loophole Diff Audit (GL-01..GL-07, fail-closed)
         run: |
-          if [ -f "PRD.md" ] && [ -f "EVIDENCE.md" ]; then
-            python3 harness/scripts/check_evidence.py --prd PRD.md --evidence EVIDENCE.md
-          else
-            echo "Skipping evidence gate (no root PRD.md + EVIDENCE.md pair present)."
+          if [ ! -f "TASKS.md" ]; then
+            echo "FAIL-CLOSED (GL-06): TASKS.md is required when Gritloop gate is enabled." >&2
+            exit 1
           fi
+          python3 /tmp/gritloop-trusted/scripts/diff_audit.py \
+            --base "origin/${{ github.base_ref }}" \
+            --tasks TASKS.md \
+            --task "${{ steps.task.outputs.ids }}" \
+            --require-scope
+
+      - name: Run Project Test Suite & Emit Trusted CI Attestation
+        run: |
+          # Replace with your repository's real test command:
+          TEST_CMD="${GRITLOOP_TEST_CMD:-python3 -m unittest discover -s harness/tests -v}"
+          set +e
+          sh -c "$TEST_CMD"
+          TEST_EXIT=$?
+          set -e
+          python3 - <<PY
+          import json, os, sys
+          attestation = {
+              "commit_sha": "${{ github.event.pull_request.head.sha }}",
+              "ci_run_id": "${{ github.run_id }}",
+              "verifier_identity": "github-actions/${{ github.workflow }}",
+              "checks": {
+                  "diff_audit": {"status": "pass", "exit_code": 0},
+                  "test": {"status": "pass" if ${TEST_EXIT} == 0 else "fail", "exit_code": ${TEST_EXIT}}
+              }
+          }
+          with open("/tmp/gritloop-trusted/ci-attestation.json", "w", encoding="utf-8") as fh:
+              json.dump(attestation, fh, indent=2)
+          if ${TEST_EXIT} != 0:
+              sys.exit(${TEST_EXIT})
+          PY
+
+      - name: Run PRD-to-Evidence & CI Attestation Gate (GL-03, fail-closed)
+        run: |
+          if [ ! -f "PRD.md" ] || [ ! -f "EVIDENCE.md" ]; then
+            echo "FAIL-CLOSED (GL-03): Both PRD.md and EVIDENCE.md are required." >&2
+            exit 1
+          fi
+          python3 /tmp/gritloop-trusted/scripts/check_evidence.py \
+            --prd PRD.md \
+            --evidence EVIDENCE.md \
+            --repo-root . \
+            --expected-sha "${{ github.event.pull_request.head.sha }}" \
+            --ci-artifact /tmp/gritloop-trusted/ci-attestation.json \
+            --require-ci-artifact
 
   secret-scan:
     name: Secret Scan (GL-04)
@@ -51,3 +114,22 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast-and-sca:
+    name: SAST & Dependency Vulnerability Scan (GL-04 / GL-05)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep SAST
+        uses: semgrep/semgrep-action@v1
+        with:
+          config: p/default
+
+      - name: Run OSV-Scanner (SCA)
+        uses: google/osv-scanner-action/osv-scanner-action@v1
+        with:
+          scan-args: |-
+            --recursive
+            .

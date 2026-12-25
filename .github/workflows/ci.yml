@@ -11,25 +11,43 @@ permissions:
 
 jobs:
   verify-harness:
-    name: Harness Unit Tests & Link Integrity
+    name: Adversarial Harness Suite, Self-Audit & Link Integrity
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Run harness self-tests
+      - name: Run adversarial harness regression suite
         run: python3 -m unittest discover -s harness/tests -v
 
-      - name: Verify CLI help entrypoints
+      - name: Verify CLI entrypoints & GL-02 fail-closed behavior
         run: |
           python3 harness/scripts/diff_audit.py --help > /dev/null
           python3 harness/scripts/check_evidence.py --help > /dev/null
           python3 harness/scripts/command_guard.py --help > /dev/null
+          python3 harness/scripts/command_guard.py --cmd "git status"
+          set +e
+          python3 harness/scripts/command_guard.py --cmd "rm -rf /" 2>/dev/null
+          CODE=$?
+          set -e
+          if [ "$CODE" -ne 2 ]; then
+            echo "Expected exit code 2 for blocked command, got $CODE" >&2
+            exit 1
+          fi
+
+      - name: Dogfood diff_audit.py on pull requests
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 harness/scripts/diff_audit.py \
+            --base "origin/${{ github.base_ref }}" \
+            --allow-harness-edits
 
       - name: Verify internal markdown links
         run: |
@@ -58,3 +76,17 @@ jobs:
               sys.exit(1)
           print("All internal markdown links verified cleanly.")
           PY
+
+  secret-scan:
+    name: Secret Scan (GL-04)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

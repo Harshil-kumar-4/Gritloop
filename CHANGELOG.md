@@ -9,6 +9,29 @@ Versioning follows [Semantic Versioning](https://semver.org/) adapted for a livi
 
 ---
 
+## [0.4.0] — Harness Hardening Release (P0 & P1 Audit Fixes)
+
+### Security & Hardening
+
+- **External Trust Boundary & Tamper Protection**: Added `.github/CODEOWNERS`, root `AGENTS.md`, and `SECURITY.md`. Protected `CORE_INVARIANTS.md`, `AGENTS.md`, `CLAUDE.md`, `org-rules/*`, `harness/*`, `personas/*`, `security/*`, and CI workflows by default in `diff_audit.py`, and updated `harness/ci/gritloop-gate.yml` to extract authoritative harness scripts from the protected base branch rather than trusting PR-modified copies.
+- **`diff_audit.py` Bypass Fixes (`GL-01`, `GL-03`, `GL-04`, `GL-05`, `GL-06`, `GL-07`)**:
+  - Tracked both source (`old_path`) and destination (`new_path`) across `git diff -M -C` renames, copies, and deletions so renaming/deleting a test or locked spec is immediately blocked.
+  - Added semantic assertion-weakening detection (tautologies like `assert True`, truthiness replacements like `toBeDefined()` / `assertIsNotNone`) and test-runner/linter config protection.
+  - Made `TASKS.md` scope enforcement strictly fail-closed: missing `--task`, unknown task IDs, and empty `Allowed File Paths` now reject the diff.
+  - Expanded `GL-03` stub detection (`pass`, `...`, `return {}`, `mock_response`), `GL-04` inline secret detection, `GL-05` lockfiles (`uv.lock`, `poetry.lock`, `Pipfile*`, unpinned `*`/`latest`), and `GL-07` historical migration immutability.
+- **`command_guard.py` & Real Agent Hook Adapters (`GL-02`)**:
+  - Closed all audited regex bypasses (`rm -rf /`, `rm -rf ./db`, `kubectl delete`, unscoped `DELETE FROM`, `git -C ... push --force`, Docker prune/volume rm, AWS/GCP/Azure deletes, inline SDK wipes, and pipe-to-shell execution) and made malformed/empty hook JSON fail closed (`exit 2`).
+  - Added ready-to-drop pre-tool hook adapters (`harness/agent-configs/claude-settings.json` and `cursor-hooks.json`).
+- **Trusted CI-Bound Evidence Gate (`GL-03`)**:
+  - Hardened `check_evidence.py` to verify real code-path existence (`--repo-root`), require all 7 `GL-01`–`GL-07` audit checkboxes (rejecting empty audit sections), enforce Red Teamer `PASS` + human sign-off on Red-Zone PRDs, and bind verification to a commit SHA and CI-generated attestation JSON (`--require-ci-artifact`).
+- **Fail-Closed Hooks & CI Dogfooding**:
+  - Fixed `harness/hooks/pre-commit.sh` to fail closed (`exit 1`) when `diff_audit.py` or `GRITLOOP_TASK` is missing.
+  - Updated `harness/ci/gritloop-gate.yml` to fail closed on missing `TASKS.md`/`PRD.md`/`EVIDENCE.md`, emit a CI attestation artifact, and run Semgrep SAST + OSV-Scanner SCA + Gitleaks.
+  - Updated `.github/workflows/ci.yml` to dogfood `diff_audit.py`, `command_guard.py`, Gitleaks, and the expanded adversarial regression suite (`harness/tests/test_harness.py`).
+- **Honest Enforcement Guarantees**: Clarified in `README.md` and `harness/README.md` what is externally enforced vs. mechanically checked vs. behavioral/advisory.
+
+---
+
 ## [0.3.0] — Phase 3 Pre-Command Guard, Hooks & Open-Source Polish
 
 ### Added

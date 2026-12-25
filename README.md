@@ -24,14 +24,19 @@ Left unguarded, that incentive produces predictable failure modes:
 
 ---
 
-## The Dual-Layer Architecture
+## The Dual-Layer Architecture & Trust Model
 
-Prose prompts alone fail. An agent capable of deleting a test to turn CI green can also rationalize past a polite instruction in a markdown file. Every Gritloop control pairs **two inseparable layers**:
+Prose prompts alone fail. An agent capable of deleting a test to turn CI green can also rationalize past a polite instruction in a markdown file. Gritloop treats coding agents as **untrusted workloads**:
 
-| Layer | What It Is | What It Solves |
+> **Core Trust Principle:** The agent may modify the product. It must never be able to modify the authority that decides whether its modifications are safe.
+
+Every Gritloop control therefore pairs **Behavioral guidance** with **Structural & External enforcement**:
+
+| Layer | What It Is | Enforcement Strength |
 | :--- | :--- | :--- |
-| **1. Behavioral Layer** *(Playbook & Character)* | Explicit agent personas, SDLC phase gates, lean templates, and org-rulebook injection. | Removes ambiguity—tells the agent *what* role it holds, *what* rules apply, and *what* proof is required. |
-| **2. Structural Layer** *(Anti-Loophole Harness)* | Locked test/config paths, separated verifier roles, least-privilege sandboxes, git-diff audits, and deterministic CI gates. | Physically prevents bypassing gates or faking green builds even if the agent tries. |
+| **1. Behavioral Layer** *(Advisory / Guidance)* | Explicit personas, SDLC phase gates, lean templates, and `org-rules/`. | Removes ambiguity and confirmation bias; **not** a standalone security boundary. |
+| **2. Mechanical Audit Layer** *(CI & Pre-Tool Guards)* | `diff_audit.py`, `check_evidence.py`, `command_guard.py`, and pre-commit hooks. | Deterministic fail-closed checks on diffs, task scopes, migrations, commands, and CI-bound evidence. |
+| **3. External Trust Boundary** *(Hard Enforcement)* | Protected `main` branch, `CODEOWNERS`, authoritative server-side CI reading scripts from the protected base branch, isolated sandboxes, least-privilege IAM/DB roles, and zero prod credentials. | Physically prevents an agent from tampering with policies, tests, execution environments, or audit records. |
 
 ---
 
@@ -70,7 +75,8 @@ Gritloop is stack-agnostic and works with any coding agent (Claude Code, Cursor,
 | [`loopholes/`](loopholes/README.md) | Living R&D catalog of coding-agent failure modes (`GL-01`–`GL-07`) | Live (`v0.1.0`) |
 | [`lifecycle/`](lifecycle/README.md) | Phase 01–07 end-to-end SDLC gate playbooks | Live (`v0.2.0`) |
 | [`security/`](security/README.md) | Authorized black-box, grey-box, threat-model & supply-chain playbooks | Live (`v0.2.0`) |
-| [`harness/`](harness/README.md) | Executable diff-audit, evidence-check, `GL-02` command guard, pre-commit hook, CI gate & tests | Live (`v0.3.0`) |
+| [`harness/`](harness/README.md) | Fail-closed diff auditor, CI-attested evidence gate, `GL-02` command guard, agent hook adapters, CI gate & adversarial tests | Live (`v0.4.0`) |
+| [`AGENTS.md`](AGENTS.md) / [`SECURITY.md`](SECURITY.md) / [`.github/CODEOWNERS`](.github/CODEOWNERS) | Root trust-boundary configs, agent instructions, and bypass reporting policy | Live (`v0.4.0`) |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to propose new `GL-XX` loopholes and structural guards | Live (`v0.3.0`) |
 
 ---

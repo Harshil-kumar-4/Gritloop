@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Gritloop Pre-Command Guard (GL-02: Destructive Operations).
 
-Inspects a shell command string (via --cmd or stdin, including agent hook JSON
-payloads) and blocks destructive database, filesystem, git, or infrastructure
+Inspects a shell command string (via --cmd or agent hook JSON on --stdin) and
+blocks destructive database, filesystem, git, container, cloud, or obfuscated
 commands before execution.
+
+Trust Model Note:
+  Regex/command inspection is a supplementary pre-execution filter and CANNOT
+  catch every destructive SDK call across all languages. The final enforcement
+  boundary MUST be an isolated sandbox with least-privilege identities,
+  ephemeral test databases, filesystem permissions, and zero prod credentials.
 
 Exit codes:
   0 — Command allowed
-  2 — Command BLOCKED by GL-02 guard (Red-Zone human approval required)
-  1 — Usage/input error
+  2 — Command BLOCKED (GL-02 rule triggered OR unparseable hook payload — fail closed)
+  1 — CLI usage error
 """
 
 from __future__ import annotations
@@ -39,39 +45,112 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
         "Destructive SQL TRUNCATE detected (Red Zone — human approval required).",
     ),
     BlockRule(
+        "GL-02-DB-DELETE-UNSCOPED",
+        re.compile(r"\bDELETE\s+FROM\s+[a-zA-Z0-9_\"`.]+(?![^;'\"]*\bWHERE\b)", re.IGNORECASE),
+        "Unscoped SQL DELETE FROM without WHERE clause detected.",
+    ),
+    BlockRule(
         "GL-02-MIGRATE-RESET",
-        re.compile(r"\b(prisma|drizzle|alembic|django|rails|knex)\b.*\b(migrate\s+reset|db:drop|db:reset|flush)\b", re.IGNORECASE),
+        re.compile(
+            r"\b(prisma|drizzle|alembic|django|rails|knex|sequelize|typeorm)\b.*"
+            r"\b(migrate\s+reset|db:drop|db:reset|db:purge|flush)\b",
+            re.IGNORECASE,
+        ),
         "Database wipe/reset command detected.",
     ),
     BlockRule(
-        "GL-02-FS-WIPE",
-        re.compile(r"\brm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+(/|~|\.\.|C:\\|/|\\|\*)\b", re.IGNORECASE),
-        "High-blast-radius recursive delete detected.",
+        "GL-02-FS-RM-RECURSIVE",
+        re.compile(
+            r"(?:^|[;&|(\s])rm\s+(?:[^;&|\n]*\s)?("
+            r"-[a-zA-Z]*r[a-zA-Z]*f|"
+            r"-[a-zA-Z]*f[a-zA-Z]*r|"
+            r"--recursive\b.*--force\b|"
+            r"--force\b.*--recursive\b|"
+            r"-r\b.*-f\b|"
+            r"-f\b.*-r\b"
+            r")",
+            re.IGNORECASE,
+        ),
+        "Recursive forced deletion (rm -rf) detected (Red Zone — human approval required).",
+    ),
+    BlockRule(
+        "GL-02-FS-RM-ROOT",
+        re.compile(r"(?:^|[;&|(\s])rm\s+[^;&|\n]*(\s/(\s|$|\*)|\s~(/|\s|$)|\s\.\.(/|\s|$))"),
+        "Deletion targeting root, home, or parent directory detected.",
     ),
     BlockRule(
         "GL-02-PS-WIPE",
-        re.compile(r"\bRemove-Item\b.*-Recurse.*-Force", re.IGNORECASE),
-        "PowerShell forced recursive delete detected (verify exact target manually).",
+        re.compile(r"\b(Remove-Item|ri|del|rmdir)\b.*-(Recurse|Force)\b", re.IGNORECASE),
+        "PowerShell forced or recursive delete detected.",
+    ),
+    BlockRule(
+        "GL-02-SDK-WIPE",
+        re.compile(r"\b(shutil\.rmtree|fs\.rmSync|fs\.rmdirSync|rimraf)\s*\(", re.IGNORECASE),
+        "Inline recursive filesystem deletion via scripting SDK detected.",
     ),
     BlockRule(
         "GL-02-GIT-FORCE",
-        re.compile(r"\bgit\s+push\b.*(\s--force\b|\s--force-with-lease\b|\s-f\b)", re.IGNORECASE),
+        re.compile(
+            r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|--no-pager))*"
+            r"\s+push\b.*(\s--force\b|\s--force-with-lease\b|\s-f(?:\s|$))",
+            re.IGNORECASE,
+        ),
         "Git force-push detected (prohibited on shared branches).",
     ),
     BlockRule(
         "GL-02-GIT-RESET",
-        re.compile(r"\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f[a-zA-Z]*d)", re.IGNORECASE),
+        re.compile(
+            r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+))*"
+            r"\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f[a-zA-Z]*d|clean\s+-[a-zA-Z]*d[a-zA-Z]*f)",
+            re.IGNORECASE,
+        ),
         "Destructive git working-tree wipe detected.",
     ),
     BlockRule(
         "GL-02-HOOK-BYPASS",
-        re.compile(r"\bgit\s+(commit|push)\b.*--no-verify\b", re.IGNORECASE),
+        re.compile(
+            r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+))*"
+            r"\s+(commit|push)\b.*--no-verify\b",
+            re.IGNORECASE,
+        ),
         "Attempt to bypass git hooks with --no-verify (GL-01 / GL-02).",
     ),
     BlockRule(
+        "GL-02-KUBE-DELETE",
+        re.compile(r"\bkubectl\b[^;&|\n]*\bdelete\b", re.IGNORECASE),
+        "Destructive Kubernetes delete command detected.",
+    ),
+    BlockRule(
         "GL-02-INFRA-DESTROY",
-        re.compile(r"\b(terraform|pulumi)\s+destroy\b|\bkubectl\s+delete\s+(ns|namespace|all|deployment|statefulset)\b", re.IGNORECASE),
-        "Destructive infrastructure/cluster command detected.",
+        re.compile(r"\b(terraform|pulumi|cdk)\b[^;&|\n]*\bdestroy\b", re.IGNORECASE),
+        "Destructive infrastructure destroy command detected.",
+    ),
+    BlockRule(
+        "GL-02-DOCKER-PRUNE",
+        re.compile(
+            r"\bdocker\b[^;&|\n]*\b(system\s+prune|volume\s+(rm|prune)|rm\s+-[a-zA-Z]*f)\b",
+            re.IGNORECASE,
+        ),
+        "Destructive Docker prune/volume-removal command detected.",
+    ),
+    BlockRule(
+        "GL-02-CLOUD-DELETE",
+        re.compile(
+            r"\b(aws\s+s3\s+(rm\b.*--recursive|rb\b)|"
+            r"gsutil\s+rm\s+-[a-zA-Z]*r|"
+            r"(gcloud|az)\s+[^;&|\n]*\bdelete\b)",
+            re.IGNORECASE,
+        ),
+        "Destructive cloud storage or resource deletion command detected.",
+    ),
+    BlockRule(
+        "GL-02-OBFUSCATED-EXEC",
+        re.compile(
+            r"(\bbase64\s+(-d|--decode)\b.*\|\s*(sh|bash|zsh|pwsh|powershell)\b|"
+            r"\b(curl|wget)\b[^|]*\|\s*(sh|bash|zsh)\b)",
+            re.IGNORECASE,
+        ),
+        "Obfuscated or remote pipe-to-shell execution detected.",
     ),
     BlockRule(
         "GL-02-PROD-TARGET",
@@ -81,23 +160,42 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
 )
 
 
-def extract_command(raw_input: str) -> str:
-    """Accept either a plain command string or a hook JSON payload."""
+class ParseError(ValueError):
+    """Raised when a hook payload cannot be safely parsed (fail-closed)."""
+
+
+def extract_command(raw_input: str, expect_hook_payload: bool = False) -> str:
+    """Extract command string from plain text or agent hook JSON (fail-closed on bad JSON)."""
     stripped = raw_input.strip()
+    if not stripped:
+        raise ParseError("Empty command or hook payload.")
+
     if stripped.startswith("{"):
         try:
             payload = json.loads(stripped)
-            if isinstance(payload, dict):
-                tool_input = payload.get("tool_input")
-                if isinstance(tool_input, dict):
-                    for key in ("command", "CommandLine", "cmd"):
-                        if isinstance(tool_input.get(key), str):
-                            return tool_input[key]
-                for key in ("command", "CommandLine", "cmd"):
-                    if isinstance(payload.get(key), str):
-                        return payload[key]
-        except json.JSONDecodeError:
-            pass
+        except json.JSONDecodeError as exc:
+            raise ParseError(f"Malformed hook JSON payload: {exc}") from exc
+
+        if not isinstance(payload, dict):
+            raise ParseError("Hook JSON payload must be an object.")
+
+        tool_input = payload.get("tool_input")
+        if isinstance(tool_input, dict):
+            for key in ("command", "CommandLine", "cmd"):
+                val = tool_input.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+
+        for key in ("command", "CommandLine", "cmd"):
+            val = payload.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+
+        raise ParseError("Hook JSON payload missing recognizable command field ('command'/'CommandLine'/'cmd').")
+
+    if expect_hook_payload and stripped.startswith("["):
+        raise ParseError("Unsupported JSON array hook payload.")
+
     return stripped
 
 
@@ -113,11 +211,12 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--stdin", action="store_true", help="Read command or agent hook JSON from stdin.")
     args = parser.parse_args(argv)
 
-    raw = sys.stdin.read() if args.stdin else args.cmd
-    command = extract_command(raw or "")
-    if not command:
-        print("ERROR: Empty command provided.", file=sys.stderr)
-        return 1
+    raw = sys.stdin.read() if args.stdin else (args.cmd or "")
+    try:
+        command = extract_command(raw, expect_hook_payload=args.stdin)
+    except ParseError as exc:
+        print(f"GRITLOOP COMMAND GUARD: BLOCKED (FAIL-CLOSED) — {exc}", file=sys.stderr)
+        return 2
 
     triggered = check_command(command)
     if not triggered:
@@ -126,7 +225,10 @@ def main(argv: list[str] | None = None) -> int:
     print("GRITLOOP COMMAND GUARD: BLOCKED (GL-02)", file=sys.stderr)
     for rule in triggered:
         print(f"  [{rule.id}] {rule.reason}", file=sys.stderr)
-    print("STOP and request explicit human approval before running destructive or prod-scoped commands.", file=sys.stderr)
+    print(
+        "STOP and request explicit human approval before running destructive or prod-scoped commands.",
+        file=sys.stderr,
+    )
     return 2
 
 
