@@ -1,0 +1,35 @@
+# Local reference docs & blog drafts (kept out of GitHub repo)
+docs/
+blogs/
+
+# OS & filesystem clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*.lnk
+
+# Editor & IDE artifacts
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Temporary, cache, and build artifacts
+*.log
+*.tmp
+*.bak
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+dist/
+build/
+coverage/
+.pytest_cache/
