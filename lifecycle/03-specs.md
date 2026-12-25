@@ -12,7 +12,7 @@
 
 1. **Author Observable Acceptance Specs:** Write failing acceptance/contract tests hitting real entry points (HTTP handlers, CLI commands, service boundaries—not internal mocks) for every `REQ-XX`.
 2. **Include Mandatory Negative Cases (`GL-04`):** Add explicit tests for malformed inputs, boundary values, unauthenticated calls (`401`), and unauthorized/cross-tenant access (`403`).
-3. **Confirm Red Baseline:** Run the new spec suite and verify it fails for the *right* reason (missing feature behavior, not syntax/harness errors).
+3. **Confirm Red Baseline (Structural Gate):** Run `python harness/scripts/ci_attest.py verify-spec-red --cmd "<acceptance test command>"` against the base branch and verify it exits `0` (proving the locked specs genuinely **fail** due to missing behavior—not syntax errors—and are not vacuous tautologies).
 4. **Lock Spec Files (`GL-01`):**
    - List all locked spec paths under `Locked Files` in `TASKS.md`.
    - Enforce structurally via `harness/scripts/diff_audit.py` (and `CODEOWNERS` / read-only permissions where available).

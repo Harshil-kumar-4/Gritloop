@@ -17,7 +17,7 @@ Drop your organization's engineering, security, and architecture standards into 
 - **Keep total size lean:** Aim for **under 200 lines across all 4 files combined**. Coding agents lose compliance when rulebooks turn into 2,000-word essays.
 - **One rule, one bullet:** Prefer `"Use parameterized queries only"` over three paragraphs explaining SQL injection.
 - **Pair every rule with a Structural Hook:** Wherever possible, note the linter, CI check, or policy gate that enforces the rule (`Dual-Layer` principle).
-- **Precedence:** `org-rules/` may tighten `CORE_INVARIANTS.md` (stricter rules), never weaken its safety floors (`GL-01`–`GL-07`).
+- **Precedence:** `org-rules/` may tighten `CORE_INVARIANTS.md` (stricter rules), never weaken its safety floors (`GL-01`–`GL-13`).
 
 ## Files in This Template
 

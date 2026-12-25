@@ -1,25 +1,23 @@
 # Project Agent Instructions (`AGENTS.md` / `CLAUDE.md`)
 
 > Copy this file to `AGENTS.md` (and/or `CLAUDE.md`) at your repository root and protect it via `.github/CODEOWNERS` and branch protection.
-> **Trust Model:** Instructions explain the rules; external controls (sandbox permissions, pre-tool hooks, CODEOWNERS, and server-side CI) enforce them.
+> **Trust Model:** Instructions explain the rules; external controls (isolated sandbox permissions, read-only mounts, multi-tool PreToolUse hooks, `CODEOWNERS`, and split-VM server-side CI) enforce them.
 
 ## 1. Authoritative Policy & Load Order
 
-1. Read and obey `CORE_INVARIANTS.md` (pinned Gritloop standard version `v0.5.0` — safety floor `GL-01`–`GL-13`, cannot be weakened).
+1. Read and obey `CORE_INVARIANTS.md` (pinned Gritloop standard version `v0.6.0` — safety floor `GL-01`–`GL-13`, cannot be weakened).
 2. If `org-rules/` exists, read and obey all files inside `org-rules/`.
-3. Confirm your **active persona** (`personas/architect.md`, `builder.md`, `verifier.md`, `red-teamer.md`, or `release-steward.md`) and **active `TASK-XX` ID** before editing any file.
+3. Confirm your **Tier (`0`/`1`/`2`)**, **active persona** (`personas/`), and **active `TASK-XX`** (in `TASKS.md` or `.gritloop/changes/<id>/TASKS.md`) before editing any file.
 
 ## 2. Project & Structural Gate Commands (Customize)
 
-- **Build:** `[REPLACE: e.g., npm run build]`
-- **Typecheck:** `[REPLACE: e.g., npm run typecheck]`
-- **Lint:** `[REPLACE: e.g., npm run lint]`
-- **Test:** `[REPLACE: e.g., npm test]`
-- **Gritloop Diff Audit (fail-closed):** `python harness/scripts/diff_audit.py --base main --tasks TASKS.md --task TASK-XX`
-- **Gritloop Evidence Gate (CI-bound):** `python harness/scripts/check_evidence.py --prd PRD.md --evidence EVIDENCE.md --repo-root . --ci-artifact ci-attestation.json`
+- **Build / Typecheck / Lint / Test:** `[REPLACE: e.g., npm run build && npm run typecheck && npm run lint && npm test]`
+- **Gritloop Diff Audit:** `gritloop audit --base main --tasks TASKS.md --task TASK-XX --require-scope` *(or `python harness/scripts/diff_audit.py ...`)*
+- **Gritloop Code-Tree SHA:** `gritloop attest code-tree-sha --repo-root .`
+- **Gritloop Evidence Gate:** `gritloop evidence --prd PRD.md --evidence EVIDENCE.md --repo-root . --expected-code-tree-sha <SHA> --ci-artifact ci-attestation.json --require-ci-artifact`
 
 ## 3. Execution Guard & External Enforcement Setup
 
-- **Pre-Tool Command Guard (`GL-02`):** Install `harness/agent-configs/claude-settings.json` (into `.claude/settings.json`) or `harness/agent-configs/cursor-hooks.json` (into `.cursor/hooks.json`) so every shell command passes through `command_guard.py --stdin` before execution.
-- **Sandbox Boundary:** Run coding agents inside an isolated container/workspace with zero production credentials and least-privilege ephemeral DB access.
-- **Human Approval Mechanism (Red Zone):** Any touch to auth/ACL, PII, payments, destructive commands, schema migrations, CI workflows, or harness scripts requires explicit human approval + `CODEOWNERS` review.
+- **Multi-Tool Guard (`Bash`/`Read`/`Write`/`Edit`):** Install `.claude/settings.json` (`tool_guard.py --stdin`) or `.cursor/hooks.json` (`--format cursor`). Prefer installing the `gritloop` CLI read-only outside the writable workspace.
+- **Isolated Sandbox Boundary:** Run coding agents inside `harness/sandbox/docker-compose.yml` (or `.devcontainer/`) with `:ro` authority mounts, egress allowlist proxy, ephemeral test DB, and zero production credentials.
+- **Red-Zone Human Approval (Tier 2):** Any touch to auth/ACL, PII, payments, destructive commands, migrations, CI workflows, scanner ignores, or harness scripts requires GitHub PR `CODEOWNERS` approval (verified automatically via PR Reviews API).

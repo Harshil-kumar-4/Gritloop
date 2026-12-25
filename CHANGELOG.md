@@ -9,6 +9,40 @@ Versioning follows [Semantic Versioning](https://semver.org/) adapted for a livi
 
 ---
 
+## [0.6.0] — Split-VM CI Isolation, Code-Tree SHA Binding, Multi-Tool Guards, Reference Sandbox & Packaging
+
+### Security & Bypass Fixes (Red-Team Audit Remediation)
+
+- **Split-VM Server-Side CI Trust Boundary (`harness/ci/gritloop-gate.yml`):**
+  - Separated untrusted PR test execution (`run-tests`) into its own isolated VM from `audit-scope-and-diff` and `verify-evidence` so PR code can no longer overwrite `/tmp/gritloop-trusted/` verification scripts or mutate `EVIDENCE.md` using `$HEAD_SHA`.
+  - Extracted authoritative `TASKS.md` and `PRD.md` from `origin/${BASE_REF}` (closing PR self-editing of `Locked Files`, `Allowed File Paths`, and `Red Zone` tiers).
+  - Replaced the impossible commit-SHA fixed-point check with cross-platform **`Code Tree SHA`** binding (`harness/scripts/ci_attest.py`, excluding `EVIDENCE.md`/`ci-attestation.json`).
+  - Replaced loose PR-body `TASK-XX` regex scanning with strict `Active-Tasks:` / `Tier:` / `Change-Dir:` header parsing and `pull_request: types: [edited]` re-triggering.
+  - Pinned **all** GitHub Actions in `gritloop-gate.yml` and `.github/workflows/ci.yml` to verified 40-char commit SHAs (fixing the `GL-13` self-violation), wired `vars.GRITLOOP_TEST_CMD`, and verified Red-Zone approvals via the GitHub PR Reviews API.
+- **`diff_audit.py` Hardening & False-Positive Elimination:**
+  - Forced canonical git prefixes (`-c diff.noprefix=false -c diff.mnemonicPrefix=false --src-prefix=a/ --dst-prefix=b/`) and failed closed on unparseable diff headers (closing the 100% fail-open `diff.mnemonicPrefix` / `diff.noprefix` bug).
+  - Stripped comments before `GL-01` assertion counting (blocking `# assert ...` / `// expect(...)`), added early-`return` / `if False:` / `except AssertionError:` / empty-`catch` / test-declaration-removal detectors, expanded tautology regexes (`assert 2 == 2`), removed bare `status_code` from `STRONG_ASSERT_PATTERN`, added case-insensitive + Java/Ruby/singular-`test/` patterns, and protected `conftest.py`, `Makefile`, `PRD.md`, `TASKS.md`, `DESIGN.md`, `.claude/*`, `.cursor/*`, `.semgrepignore`, `.gitleaksignore`, `.gitleaks.toml`, `.eslintignore`, and `.pre-commit-config.yaml`.
+  - Enabled `GL-04`/`GL-09` secret scanning and `GL-08` instruction-poisoning checks across **all** files (including `.md` docs and tests); added multi-line SQL + ORM migration (`op.drop_column`, `RemoveField`, `remove_column`) scanning; added Terraform HCL / YAML / K8s RBAC wildcard IAM checks (`GL-10`); caught quoted third-party and unpinned Docker GitHub Actions (`GL-13`); rejected wildcard `*` in `TASKS.md` scope.
+  - Eliminated major DX false positives: removed bare `*.sql` from migration immutability (scoped to migration directories), prevented JS `regex.exec()` / SQLAlchemy `session.exec()` from triggering Python `exec()`, and allowed `pass`/`...` in exception/Protocol/ABC class bodies.
+- **Multi-Tool PreToolUse Guards (`tool_guard.py` + `command_guard.py`):**
+  - Added shell normalization (`shlex`, `/bin/` prefix stripping, `\rm` escape stripping, `r''m` empty-quote stripping), closed 24+ bypasses (`rm -r`, `find -delete`, `git push +main`, `git -c core.hooksPath=...`, `eval`, `$CMD`, `WHERE 1=1`, `psql -f`, `fs.promises.rm`, `cat .env`, `/proc/self/environ`, `AWS_PROFILE=prod`, etc.), added Cursor JSON stdout decision protocol (`--format cursor`), and trapped `BaseException -> exit 2` so hooks never fail open in Claude Code.
+  - Created `harness/scripts/tool_guard.py` hooking `Bash`, `Read` (blocks `.env`/SSH/AWS/Kube/proc secrets), and `Write`/`Edit` (blocks authority paths + enforces persona write scopes), wired into `.claude/settings.json` and `.cursor/hooks.json`.
+- **Evidence, Attestation & Spec Integrity (`ci_attest.py` + `check_evidence.py`):**
+  - Added JUnit XML parsing, base-vs-head test-inventory disappearance detection, `tests_executed > 0` enforcement, HMAC-SHA256 attestation signing, GitHub PR Reviews API verification, and Phase 03 Red-to-Green spec verification (`verify-spec-red`).
+  - Hardened `check_evidence.py` against path traversal (`../../`), directory/doc `Code Path` forgery, trivial `echo ok` commands, stuffed one-line `GL-01..GL-07` checkboxes, empty Section 4 release checklists, flexible `Red — ...` wording, and branch-name hex SHA collisions; fixed missing `GL-07` in `templates/EVIDENCE.md`.
+- **Tamper-Resistant `pre-commit.sh` & Complete `.github/CODEOWNERS`:**
+  - `pre-commit.sh` now extracts `HEAD:harness/scripts/diff_audit.py` into a cleaned temp file (blocking unstaged working-tree hijacks), auto-detects `TASK-XX` from branch names for IDE Git UIs, and supports Tier 0 fast-path.
+  - `.github/CODEOWNERS` now protects `/org-rules/`, `/.claude/`, `/.cursor/`, `/.mcp.json`, `/PRD.md`, `/TASKS.md`, `/.gritloop/`, `/tests/acceptance/`, and scanner ignores.
+
+### Added
+
+- **Reference Isolated Sandbox (`harness/sandbox/`):** Non-root `Dockerfile`, stdlib `egress_proxy.py` allowlist proxy (blocks direct IPs, RFC1918, loopback, and `169.254.169.254`), `docker-compose.yml` with `internal: true` networking + `:ro` authority mounts + ephemeral tmpfs Postgres, and `devcontainer.json`.
+- **Installable CLI, Reusable Action & Multi-Dev Layout:** Added `pyproject.toml`, `harness/cli.py` (`gritloop init|upgrade|audit|guard|cmd-guard|evidence|attest`), composite `action.yml`, `.gritloop/manifest.json` version tracking, and `--layout changes` (`.gritloop/changes/<id>/`) eliminating multi-developer root-file merge conflicts.
+- **Tiered Pacing & Preserved Invariants:** Added **Tier 0 / 1 / 2** pacing across `CORE_INVARIANTS.md`, `lifecycle/README.md`, and `.github/PULL_REQUEST_TEMPLATE.md`, plus **Section 2b: Preserved Invariants & Regression Contracts** in `templates/DESIGN.md`.
+- **Worked Example Fixes (`examples/invoice-api/`):** Replaced sequential invoice IDs with opaque `secrets.token_hex(8)` (closing tenant ID enumeration), removed `# noqa: E402` self-violation from `test_invoice_api.py`, and bound `EVIDENCE.md` + `ci-attestation.json` to live `Code Tree SHA`.
+
+---
+
 ## [0.5.0] — Complete Standard (`GL-08`–`GL-13`), Resilience Gates, Bootstrap CLI & Worked Example
 
 ### Added
