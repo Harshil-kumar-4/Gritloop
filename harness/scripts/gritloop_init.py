@@ -1,26 +1,41 @@
 #!/usr/bin/env python3
-"""Gritloop One-Command Bootstrap CLI (gritloop_init.py).
+"""Gritloop Bootstrap & Upgrade CLI (`gritloop_init.py`).
 
-Scaffolds the Gritloop Dual-Layer engineering standard into any target
-repository in seconds without overwriting existing files (unless --force):
-  - CORE_INVARIANTS.md, AGENTS.md, SECURITY.md, .github/CODEOWNERS
-  - org-rules/ (copied from org-rules-template/)
-  - PRD.md, DESIGN.md, TASKS.md, EVIDENCE.md starter templates
-  - harness/scripts/ (diff_audit.py, check_evidence.py, command_guard.py)
-  - .github/workflows/gritloop-gate.yml + .github/PULL_REQUEST_TEMPLATE.md
-  - Agent pre-tool hook adapters (.claude/settings.json and/or .cursor/hooks.json)
-  - Optional local fail-closed .git/hooks/pre-commit (--install-hooks)
+Scaffolds and upgrades the Gritloop engineering standard cleanly:
+  - Supports `--layout root` (single-feature / backward compatible) and
+    `--layout changes` (`.gritloop/changes/<id>/` for multi-developer concurrent PRs)
+  - Writes `.gritloop/manifest.json` tracking version (`0.6.0`) and managed files
+  - Supports `--upgrade` to update Gritloop-managed scripts/workflows WITHOUT
+    overwriting team-customized `org-rules/`, `CODEOWNERS`, `AGENTS.md`, or specs
+  - Optionally installs `.git/hooks/pre-commit` (`--install-hooks`) and isolated
+    sandbox / DevContainer files (`--with-sandbox`)
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import stat
 import sys
 from pathlib import Path
+from typing import Any
 
 GRITLOOP_ROOT = Path(__file__).resolve().parents[2]
+GRITLOOP_VERSION = "0.6.0"
+
+MANAGED_UPGRADE_FILES: tuple[tuple[str, str], ...] = (
+    ("CORE_INVARIANTS.md", "CORE_INVARIANTS.md"),
+    ("harness/__init__.py", "harness/__init__.py"),
+    ("harness/scripts/__init__.py", "harness/scripts/__init__.py"),
+    ("harness/scripts/diff_audit.py", "harness/scripts/diff_audit.py"),
+    ("harness/scripts/check_evidence.py", "harness/scripts/check_evidence.py"),
+    ("harness/scripts/command_guard.py", "harness/scripts/command_guard.py"),
+    ("harness/scripts/tool_guard.py", "harness/scripts/tool_guard.py"),
+    ("harness/scripts/ci_attest.py", "harness/scripts/ci_attest.py"),
+    ("harness/hooks/pre-commit.sh", "harness/hooks/pre-commit.sh"),
+    ("harness/ci/gritloop-gate.yml", ".github/workflows/gritloop-gate.yml"),
+)
 
 
 def copy_file(src: Path, dst: Path, force: bool, report: list[str]) -> None:
@@ -29,7 +44,7 @@ def copy_file(src: Path, dst: Path, force: bool, report: list[str]) -> None:
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)
-    report.append(f"  [create] {dst}")
+    report.append(f"  [create] {dst}" if not force else f"  [update] {dst}")
 
 
 def bootstrap_repo(
@@ -37,26 +52,26 @@ def bootstrap_repo(
     agent: str = "all",
     install_hooks: bool = False,
     force: bool = False,
+    layout: str = "root",
+    change_id: str = "CHG-001",
+    with_sandbox: bool = False,
     source_root: Path = GRITLOOP_ROOT,
 ) -> list[str]:
     target = target.resolve()
     target.mkdir(parents=True, exist_ok=True)
     report: list[str] = []
 
+    spec_prefix = f".gritloop/changes/{change_id}/" if layout == "changes" else ""
+
     file_map: list[tuple[str, str]] = [
-        ("CORE_INVARIANTS.md", "CORE_INVARIANTS.md"),
+        *MANAGED_UPGRADE_FILES,
         ("harness/agent-configs/AGENTS.md.template", "AGENTS.md"),
         ("SECURITY.md", "SECURITY.md"),
         (".github/CODEOWNERS", ".github/CODEOWNERS"),
-        ("harness/ci/gritloop-gate.yml", ".github/workflows/gritloop-gate.yml"),
-        ("harness/scripts/diff_audit.py", "harness/scripts/diff_audit.py"),
-        ("harness/scripts/check_evidence.py", "harness/scripts/check_evidence.py"),
-        ("harness/scripts/command_guard.py", "harness/scripts/command_guard.py"),
-        ("harness/hooks/pre-commit.sh", "harness/hooks/pre-commit.sh"),
-        ("templates/PRD.md", "PRD.md"),
-        ("templates/DESIGN.md", "DESIGN.md"),
-        ("templates/TASKS.md", "TASKS.md"),
-        ("templates/EVIDENCE.md", "EVIDENCE.md"),
+        ("templates/PRD.md", f"{spec_prefix}PRD.md"),
+        ("templates/DESIGN.md", f"{spec_prefix}DESIGN.md"),
+        ("templates/TASKS.md", f"{spec_prefix}TASKS.md"),
+        ("templates/EVIDENCE.md", f"{spec_prefix}EVIDENCE.md"),
     ]
 
     pr_tmpl = source_root / ".github/PULL_REQUEST_TEMPLATE.md"
@@ -74,11 +89,28 @@ def bootstrap_repo(
     if agent in {"cursor", "all"}:
         file_map.append(("harness/agent-configs/cursor-hooks.json", ".cursor/hooks.json"))
 
+    if with_sandbox:
+        for sb in ("Dockerfile", "docker-compose.yml", "egress_proxy.py", "README.md"):
+            file_map.append((f"harness/sandbox/{sb}", f"harness/sandbox/{sb}"))
+        file_map.append(("harness/sandbox/devcontainer.json", ".devcontainer/devcontainer.json"))
+
     for rel_src, rel_dst in file_map:
         src = source_root / rel_src
         if not src.exists():
             raise FileNotFoundError(f"Missing Gritloop source file: {src}")
         copy_file(src, target / rel_dst, force=force, report=report)
+
+    manifest_path = target / ".gritloop" / "manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "gritloop_version": GRITLOOP_VERSION,
+        "layout": layout,
+        "agent": agent,
+        "with_sandbox": with_sandbox,
+        "managed_files": [dst for _, dst in MANAGED_UPGRADE_FILES],
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    report.append(f"  [write]  {manifest_path} (v{GRITLOOP_VERSION})")
 
     if install_hooks:
         git_hooks = target / ".git" / "hooks"
@@ -95,9 +127,35 @@ def bootstrap_repo(
     return report
 
 
+def upgrade_repo(target: Path, source_root: Path = GRITLOOP_ROOT) -> list[str]:
+    """Upgrade ONLY Gritloop-managed enforcement files while preserving user org-rules & specs."""
+    target = target.resolve()
+    manifest_path = target / ".gritloop" / "manifest.json"
+    prev_version = "unknown"
+    existing_meta: dict[str, Any] = {}
+    if manifest_path.exists():
+        existing_meta = json.loads(manifest_path.read_text(encoding="utf-8"))
+        prev_version = str(existing_meta.get("gritloop_version", "unknown"))
+
+    report: list[str] = [f"Upgrading Gritloop managed harness in {target} ({prev_version} -> v{GRITLOOP_VERSION}):"]
+    for rel_src, rel_dst in MANAGED_UPGRADE_FILES:
+        src = source_root / rel_src
+        if not src.exists():
+            raise FileNotFoundError(f"Missing Gritloop source file: {src}")
+        copy_file(src, target / rel_dst, force=True, report=report)
+
+    existing_meta["gritloop_version"] = GRITLOOP_VERSION
+    existing_meta["managed_files"] = [dst for _, dst in MANAGED_UPGRADE_FILES]
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(existing_meta, indent=2) + "\n", encoding="utf-8")
+    report.append(f"  [update] {manifest_path} (v{GRITLOOP_VERSION})")
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Bootstrap Gritloop into a target repository.")
+    parser = argparse.ArgumentParser(description="Bootstrap or upgrade Gritloop in a target repository.")
     parser.add_argument("--target", type=Path, required=True, help="Target repository directory.")
+    parser.add_argument("--upgrade", action="store_true", help="Upgrade managed harness files without overwriting user rules/specs.")
     parser.add_argument(
         "--agent",
         choices=("claude", "cursor", "all", "none"),
@@ -105,31 +163,46 @@ def main(argv: list[str] | None = None) -> int:
         help="Agent pre-tool hook adapter(s) to install (default: all).",
     )
     parser.add_argument(
+        "--layout",
+        choices=("root", "changes"),
+        default="root",
+        help="Spec layout: 'root' (PRD.md at root) or 'changes' (.gritloop/changes/<id>/ for multi-dev concurrency).",
+    )
+    parser.add_argument("--change-id", default="CHG-001", help="Initial change directory name when --layout=changes.")
+    parser.add_argument("--with-sandbox", action="store_true", help="Also scaffold harness/sandbox/ and .devcontainer/.")
+    parser.add_argument(
         "--install-hooks",
         action="store_true",
-        help="Also install fail-closed .git/hooks/pre-commit if target is a git repo.",
+        help="Also install tamper-resistant .git/hooks/pre-commit if target is a git repo.",
     )
     parser.add_argument("--force", action="store_true", help="Overwrite existing files in target repo.")
     args = parser.parse_args(argv)
 
     try:
-        report = bootstrap_repo(
-            target=args.target,
-            agent=args.agent,
-            install_hooks=args.install_hooks,
-            force=args.force,
-        )
+        if args.upgrade:
+            report = upgrade_repo(target=args.target)
+        else:
+            report = bootstrap_repo(
+                target=args.target,
+                agent=args.agent,
+                install_hooks=args.install_hooks,
+                force=args.force,
+                layout=args.layout,
+                change_id=args.change_id,
+                with_sandbox=args.with_sandbox,
+            )
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    print(f"Gritloop initialized in: {args.target.resolve()}")
+    print(f"Gritloop v{GRITLOOP_VERSION} ready in: {args.target.resolve()}")
     for line in report:
         print(line)
-    print("\nNext mandatory human steps (External Trust Boundary):")
-    print("  1. Replace @REPLACE-WITH-MAINTAINERS in .github/CODEOWNERS with your real maintainers team.")
-    print("  2. Enable GitHub Branch Protection on 'main' with required CODEOWNERS review + 'gritloop-audit' status check.")
-    print("  3. Customize org-rules/*.md (keep combined size < 200 lines) and set GRITLOOP_TEST_CMD in gritloop-gate.yml.")
+    if not args.upgrade:
+        print("\nNext mandatory human steps (External Trust Boundary):")
+        print("  1. Replace @REPLACE-WITH-MAINTAINERS in .github/CODEOWNERS with your real maintainers team.")
+        print("  2. Enable GitHub Branch Protection on 'main' requiring CODEOWNERS review + 'audit-scope-and-diff' & 'verify-evidence' checks.")
+        print("  3. Set repository variable GRITLOOP_TEST_CMD (and optionally GRITLOOP_JUNIT_PATH + secret GRITLOOP_ATTESTATION_KEY).")
     return 0
 
 

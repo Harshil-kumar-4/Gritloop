@@ -1,0 +1,64 @@
+name: "Gritloop Structural Audit Gate"
+description: "Run immutable, fail-closed GL-01..GL-13 diff audit and Code-Tree SHA calculation directly from a SHA-pinned Gritloop release."
+inputs:
+  base-ref:
+    description: "Base git ref to diff against (e.g. origin/main)."
+    required: true
+  tasks-file:
+    description: "Path to base-branch authoritative TASKS.md (omit for Tier 0)."
+    required: false
+    default: ""
+  active-tasks:
+    description: "Comma-separated active TASK-XX IDs."
+    required: false
+    default: ""
+  tier:
+    description: "Gritloop tier (0, 1, or 2)."
+    required: false
+    default: "1"
+  allow-evidence-edit:
+    description: "Allow EVIDENCE.md changes outside Active Task paths ('true' or 'false')."
+    required: false
+    default: "true"
+outputs:
+  code-tree-sha:
+    description: "Deterministic SHA-256 of repository files excluding EVIDENCE.md."
+    value: ${{ steps.audit.outputs.code_tree_sha }}
+  red-zone:
+    description: "'true' if deterministic path scan or tier=2 flags Red Zone."
+    value: ${{ steps.audit.outputs.red_zone }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run immutable Gritloop diff audit & Code-Tree SHA
+      id: audit
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        BASE_REF: ${{ inputs.base-ref }}
+        TASKS_FILE: ${{ inputs.tasks-file }}
+        ACTIVE_TASKS: ${{ inputs.active-tasks }}
+        TIER: ${{ inputs.tier }}
+        ALLOW_EVIDENCE: ${{ inputs.allow-evidence-edit }}
+      run: |
+        export PYTHONPATH="${ACTION_PATH}"
+        if [ "${TIER}" = "0" ]; then
+          python3 "${ACTION_PATH}/harness/scripts/diff_audit.py" --base "${BASE_REF}" --tier 0
+        else
+          ARGS=(--base "${BASE_REF}" --tasks "${TASKS_FILE}" --task "${ACTIVE_TASKS}" --require-scope)
+          if [ "${ALLOW_EVIDENCE}" = "true" ]; then
+            ARGS+=(--allow-evidence-edit)
+          fi
+          python3 "${ACTION_PATH}/harness/scripts/diff_audit.py" "${ARGS[@]}"
+        fi
+
+        RED_PATHS=$(python3 "${ACTION_PATH}/harness/scripts/diff_audit.py" --base "${BASE_REF}" --detect-red-zone)
+        if [ -n "${RED_PATHS}" ] || [ "${TIER}" = "2" ]; then
+          echo "red_zone=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "red_zone=false" >> "$GITHUB_OUTPUT"
+        fi
+
+        TREE_SHA=$(python3 "${ACTION_PATH}/harness/scripts/ci_attest.py" code-tree-sha --repo-root .)
+        echo "code_tree_sha=${TREE_SHA}" >> "$GITHUB_OUTPUT"

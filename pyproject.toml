@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gritloop"
+version = "0.6.0"
+description = "Stack-agnostic anti-loophole engineering harness, pre-tool guards, and CI attestation standard for coding agents."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["ai-agents", "security", "ci", "sdlc", "guardrails", "engineering-standards"]
+
+[project.scripts]
+gritloop = "harness.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["harness*"]
