@@ -296,8 +296,9 @@ def parse_tasks_md(tasks_path: Path) -> tuple[list[str], dict[str, list[str]]]:
 
         task_match = re.match(r"^###\s+`?(TASK-\d+)`?", line)
         if task_match:
-            current_task = task_match.group(1)
-            tasks_allowed.setdefault(current_task, [])
+            task_id = task_match.group(1)
+            current_task = task_id
+            tasks_allowed.setdefault(task_id, [])
             in_locked = False
             in_allowed = False
             continue

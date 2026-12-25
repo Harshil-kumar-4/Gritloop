@@ -61,9 +61,11 @@ jobs:
 
       - name: Dogfood diff_audit.py on pull requests
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           python3 harness/scripts/diff_audit.py \
-            --base "origin/${{ github.base_ref }}" \
+            --base "origin/${BASE_REF}" \
             --allow-harness-edits
 
       - name: Verify internal markdown links

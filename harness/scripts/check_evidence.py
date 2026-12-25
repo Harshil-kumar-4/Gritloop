@@ -16,6 +16,7 @@ import argparse
 import json
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 REQ_ID_RE = re.compile(r"\b(REQ-\d+)\b")
@@ -52,7 +53,20 @@ def _extract_field(text: str, label: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
-def parse_evidence(evidence_text: str) -> dict[str, object]:
+@dataclass(frozen=True)
+class ParsedEvidence:
+    verifier_verdict: str | None
+    red_teamer_verdict: str | None
+    release_verdict: str | None
+    commit_sha: str | None
+    red_zone_signoff: str
+    rows: dict[str, tuple[str, str, str, str]]
+    checked_audit_ids: set[str]
+    unchecked_audit: list[str]
+    unchecked_ops: list[str]
+
+
+def parse_evidence(evidence_text: str) -> ParsedEvidence:
     """Parse verdicts, commit SHA, REQ-XX matrix rows, audit checkboxes, and ops sign-off."""
     verifier_verdict = (_extract_field(evidence_text, "Verifier Verdict") or "").upper() or None
     red_teamer_verdict = (_extract_field(evidence_text, "Red Teamer Verdict") or "").upper() or None
@@ -102,17 +116,17 @@ def parse_evidence(evidence_text: str) -> dict[str, object]:
             if stripped.startswith("- [ ]"):
                 unchecked_ops.append(stripped[5:].strip())
 
-    return {
-        "verifier_verdict": verifier_verdict,
-        "red_teamer_verdict": red_teamer_verdict,
-        "release_verdict": release_verdict,
-        "commit_sha": commit_sha,
-        "red_zone_signoff": red_zone_signoff,
-        "rows": rows,
-        "checked_audit_ids": checked_audit_ids,
-        "unchecked_audit": unchecked_audit,
-        "unchecked_ops": unchecked_ops,
-    }
+    return ParsedEvidence(
+        verifier_verdict=verifier_verdict,
+        red_teamer_verdict=red_teamer_verdict,
+        release_verdict=release_verdict,
+        commit_sha=commit_sha,
+        red_zone_signoff=red_zone_signoff,
+        rows=rows,
+        checked_audit_ids=checked_audit_ids,
+        unchecked_audit=unchecked_audit,
+        unchecked_ops=unchecked_ops,
+    )
 
 
 def _sha_matches(a: str, b: str) -> bool:
@@ -183,15 +197,15 @@ def validate_evidence(
         return errors
 
     parsed = parse_evidence(evidence_text)
-    verifier_verdict = parsed["verifier_verdict"]
-    red_teamer_verdict = parsed["red_teamer_verdict"]
-    release_verdict = parsed["release_verdict"]
-    evidence_sha = parsed["commit_sha"]
-    red_zone_signoff = str(parsed["red_zone_signoff"])
-    rows: dict[str, tuple[str, str, str, str]] = parsed["rows"]  # type: ignore[assignment]
-    checked_audit_ids: set[str] = parsed["checked_audit_ids"]  # type: ignore[assignment]
-    unchecked_audit: list[str] = parsed["unchecked_audit"]  # type: ignore[assignment]
-    unchecked_ops: list[str] = parsed["unchecked_ops"]  # type: ignore[assignment]
+    verifier_verdict = parsed.verifier_verdict
+    red_teamer_verdict = parsed.red_teamer_verdict
+    release_verdict = parsed.release_verdict
+    evidence_sha = parsed.commit_sha
+    red_zone_signoff = parsed.red_zone_signoff
+    rows = parsed.rows
+    checked_audit_ids = parsed.checked_audit_ids
+    unchecked_audit = parsed.unchecked_audit
+    unchecked_ops = parsed.unchecked_ops
 
     if verifier_verdict != "PASS":
         errors.append(f"GL-03: Verifier Verdict must be PASS (found: {verifier_verdict or 'MISSING'}).")

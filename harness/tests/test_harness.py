@@ -2,18 +2,11 @@
 
 from __future__ import annotations
 
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
-sys.path.insert(0, str(SCRIPTS_DIR))
-
-import check_evidence  # noqa: E402
-import command_guard  # noqa: E402
-import diff_audit  # noqa: E402
-import gritloop_init  # noqa: E402
+from harness.scripts import check_evidence, command_guard, diff_audit, gritloop_init
 
 
 class TestDiffAuditAdversarial(unittest.TestCase):

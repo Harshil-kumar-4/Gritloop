@@ -1,0 +1,12 @@
+{
+  "include": [
+    "harness",
+    "examples"
+  ],
+  "extraPaths": [
+    "harness/scripts",
+    "examples/invoice-api/src"
+  ],
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard"
+}

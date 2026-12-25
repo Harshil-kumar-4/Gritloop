@@ -23,10 +23,12 @@ jobs:
           fetch-depth: 0
 
       - name: Extract authoritative harness scripts from protected base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           mkdir -p /tmp/gritloop-trusted/scripts
-          git show "origin/${{ github.base_ref }}:harness/scripts/diff_audit.py" > /tmp/gritloop-trusted/scripts/diff_audit.py
-          git show "origin/${{ github.base_ref }}:harness/scripts/check_evidence.py" > /tmp/gritloop-trusted/scripts/check_evidence.py
+          git show "origin/${BASE_REF}:harness/scripts/diff_audit.py" > /tmp/gritloop-trusted/scripts/diff_audit.py
+          git show "origin/${BASE_REF}:harness/scripts/check_evidence.py" > /tmp/gritloop-trusted/scripts/check_evidence.py
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -51,18 +53,25 @@ jobs:
           PY
 
       - name: Run Gritloop Anti-Loophole Diff Audit (GL-01..GL-07, fail-closed)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          TASK_IDS: ${{ steps.task.outputs.ids }}
         run: |
           if [ ! -f "TASKS.md" ]; then
             echo "FAIL-CLOSED (GL-06): TASKS.md is required when Gritloop gate is enabled." >&2
             exit 1
           fi
           python3 /tmp/gritloop-trusted/scripts/diff_audit.py \
-            --base "origin/${{ github.base_ref }}" \
+            --base "origin/${BASE_REF}" \
             --tasks TASKS.md \
-            --task "${{ steps.task.outputs.ids }}" \
+            --task "${TASK_IDS}" \
             --require-scope
 
       - name: Run Project Test Suite & Emit Trusted CI Attestation
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CI_RUN_ID: ${{ github.run_id }}
+          CI_WORKFLOW: ${{ github.workflow }}
         run: |
           # Replace with your repository's real test command:
           TEST_CMD="${GRITLOOP_TEST_CMD:-python3 -m unittest discover -s harness/tests -v}"
@@ -70,24 +79,27 @@ jobs:
           sh -c "$TEST_CMD"
           TEST_EXIT=$?
           set -e
-          python3 - <<PY
+          TEST_EXIT="$TEST_EXIT" python3 - <<'PY'
           import json, os, sys
+          test_exit = int(os.environ["TEST_EXIT"])
           attestation = {
-              "commit_sha": "${{ github.event.pull_request.head.sha }}",
-              "ci_run_id": "${{ github.run_id }}",
-              "verifier_identity": "github-actions/${{ github.workflow }}",
+              "commit_sha": os.environ["HEAD_SHA"],
+              "ci_run_id": os.environ["CI_RUN_ID"],
+              "verifier_identity": f"github-actions/{os.environ['CI_WORKFLOW']}",
               "checks": {
                   "diff_audit": {"status": "pass", "exit_code": 0},
-                  "test": {"status": "pass" if ${TEST_EXIT} == 0 else "fail", "exit_code": ${TEST_EXIT}}
-              }
+                  "test": {"status": "pass" if test_exit == 0 else "fail", "exit_code": test_exit},
+              },
           }
           with open("/tmp/gritloop-trusted/ci-attestation.json", "w", encoding="utf-8") as fh:
               json.dump(attestation, fh, indent=2)
-          if ${TEST_EXIT} != 0:
-              sys.exit(${TEST_EXIT})
+          if test_exit != 0:
+              sys.exit(test_exit)
           PY
 
       - name: Run PRD-to-Evidence & CI Attestation Gate (GL-03, fail-closed)
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ ! -f "PRD.md" ] || [ ! -f "EVIDENCE.md" ]; then
             echo "FAIL-CLOSED (GL-03): Both PRD.md and EVIDENCE.md are required." >&2
@@ -97,7 +109,7 @@ jobs:
             --prd PRD.md \
             --evidence EVIDENCE.md \
             --repo-root . \
-            --expected-sha "${{ github.event.pull_request.head.sha }}" \
+            --expected-sha "${HEAD_SHA}" \
             --ci-artifact /tmp/gritloop-trusted/ci-attestation.json \
             --require-ci-artifact
 
