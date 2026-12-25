@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,7 +29,6 @@ class InvoiceService:
     def __init__(self, valid_tokens: dict[str, Actor]) -> None:
         self._tokens = dict(valid_tokens)
         self._invoices: dict[str, Invoice] = {}
-        self._seq = 0
 
     def _authenticate(self, token: str | None) -> Actor | None:
         if not token or not isinstance(token, str):
@@ -55,8 +55,8 @@ class InvoiceService:
         if not isinstance(currency, str) or currency.upper() not in ALLOWED_CURRENCIES:
             return 400, {"error": "unsupported currency"}
 
-        self._seq += 1
-        invoice_id = f"inv_{self._seq:04d}"
+        # Opaque, non-sequential IDs prevent cross-tenant volume/ID enumeration
+        invoice_id = f"inv_{secrets.token_hex(8)}"
         record = Invoice(
             invoice_id=invoice_id,
             tenant_id=actor.tenant_id,

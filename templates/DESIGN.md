@@ -23,6 +23,15 @@ Brief description (or small ASCII/Mermaid diagram) of components, data flow, and
 | `REQ-02` | `[path/to/module]` | `[Validation & error path]` |
 | `REQ-03` | `[path/to/auth]` | `[Policy check + negative tests]` |
 
+## 2b. Preserved Invariants & Regression Contracts (Must Not Break)
+
+Explicitly name existing behaviors, callers, and architectural boundaries that must remain stable:
+
+- **Existing Callers / Contracts:** `[e.g., OpenAPI/GraphQL/CLI schema stays additive; existing endpoints keep exact status/error shapes]`
+- **Performance / Resource Budgets:** `[e.g., no new N+1 queries; p95 latency and connection-pool ceilings unchanged]`
+- **Module Boundaries:** `[e.g., domain services do not import HTTP controllers or bypass central auth middleware]`
+- **Characterization / Regression Tests:** `[Exact existing suites that prove zero cross-component regressions]`
+
 ## 3. Data Model & Migrations (`GL-07`)
 
 - **Schema changes:** `[Tables/columns/indexes added or modified; or "None"]`

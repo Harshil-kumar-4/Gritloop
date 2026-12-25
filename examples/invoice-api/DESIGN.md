@@ -19,9 +19,15 @@ In-memory reference service isolating authentication, input validation, and tena
 
 | PRD ID | Component / Module | Implementation Approach |
 | :--- | :--- | :--- |
-| `REQ-01` | `src/invoice_service.py` | `InvoiceService.create_invoice()` validates and stores invoice bound to caller's `tenant_id` |
+| `REQ-01` | `src/invoice_service.py` | `InvoiceService.create_invoice()` validates and stores invoice with opaque ID (`secrets.token_hex(8)`) bound to caller's `tenant_id` |
 | `REQ-02` | `src/invoice_service.py` | Strict positive integer `amount_cents > 0` and allowlisted ISO currency check (`USD`, `EUR`, `GBP`) |
 | `REQ-03` | `src/invoice_service.py` | `_authenticate()` fails closed with `401`; `get_invoice()` enforces `record.tenant_id == actor.tenant_id` (`403`) |
+
+## 2b. Preserved Invariants & Regression Contracts
+
+- **API Contract:** `create_invoice` and `get_invoice` preserve exact tuple `(status_code, json_dict)` return shapes and HTTP status codes (`200`/`201`/`400`/`401`/`403`/`404`).
+- **Anti-Enumeration Invariant:** Invoice IDs remain cryptographically opaque (`inv_<16-hex>`), never sequential integers.
+- **Zero-Persistence on Validation Failure:** Rejected `400`/`401` calls never mutate `_invoices`.
 
 ## 3. Data Model & Migrations (`GL-07`)
 

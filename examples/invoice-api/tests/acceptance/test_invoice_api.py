@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import unittest
 from pathlib import Path
 
-SRC_DIR = Path(__file__).resolve().parents[2] / "src"
-sys.path.insert(0, str(SRC_DIR))
-
-from invoice_service import Actor, InvoiceService  # noqa: E402
+_SERVICE_PATH = Path(__file__).resolve().parents[2] / "src" / "invoice_service.py"
+_SPEC = importlib.util.spec_from_file_location("invoice_service", _SERVICE_PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+_MODULE = importlib.util.module_from_spec(_SPEC)
+sys.modules["invoice_service"] = _MODULE
+_SPEC.loader.exec_module(_MODULE)
+Actor = _MODULE.Actor
+InvoiceService = _MODULE.InvoiceService
 
 
 class TestInvoiceApiAcceptance(unittest.TestCase):
@@ -27,6 +32,8 @@ class TestInvoiceApiAcceptance(unittest.TestCase):
         self.assertEqual(created["tenant_id"], "tenant_a")
         self.assertEqual(created["amount_cents"], 2500)
         self.assertEqual(created["currency"], "USD")
+        self.assertTrue(created["invoice_id"].startswith("inv_"))
+        self.assertGreaterEqual(len(created["invoice_id"]), 20)
 
         get_status, fetched = self.svc.get_invoice("tok_tenant_a", created["invoice_id"])
         self.assertEqual(get_status, 200)
