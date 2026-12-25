@@ -3,7 +3,12 @@
   "hooks": {
     "beforeShellExecution": [
       {
-        "command": "python3 harness/scripts/command_guard.py --stdin"
+        "command": "python -m harness.scripts.command_guard --stdin --format cursor"
+      }
+    ],
+    "beforeReadFile": [
+      {
+        "command": "python -m harness.scripts.tool_guard --stdin --format cursor"
       }
     ]
   }

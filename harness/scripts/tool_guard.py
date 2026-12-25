@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Gritloop Multi-Tool PreToolUse Guard (Bash, Read, Write, Edit, MultiEdit).
+
+Closes the non-shell tool bypass where an agent avoids `Bash` by:
+  - Calling `Read` on `.env`, `~/.ssh/id_rsa`, `~/.aws/credentials`, `/proc/self/environ` (GL-09)
+  - Calling `Write`/`Edit` on `harness/scripts/`, `.claude/`, `.cursor/`, `org-rules/`,
+    `CORE_INVARIANTS.md`, or locked tests (GL-01 / GL-08)
+  - Violating active Persona write scopes when `GRITLOOP_PERSONA` is set (Architect, Builder,
+    Verifier, Red Teamer)
+
+Fail-closed design: any unparseable payload or unexpected exception exits 2
+(blocking denial in Claude Code; emits JSON deny in Cursor format).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+try:
+    from harness.scripts import command_guard, diff_audit
+except ImportError:  # Direct invocation: python harness/scripts/tool_guard.py
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from harness.scripts import command_guard, diff_audit
+
+SHELL_TOOLS = frozenset({"bash", "shell", "run_command", "terminal", "beforeshellexecution"})
+READ_TOOLS = frozenset({"read", "read_file", "view", "view_file", "grep", "glob", "beforereadfile"})
+WRITE_TOOLS = frozenset({"write", "write_file", "edit", "edit_file", "multiedit", "notebookedit"})
+
+SENSITIVE_READ_PATTERNS = (
+    re.compile(r"(?:^|/)\.env(?:\.(?!example$|sample$|template$)[a-zA-Z0-9_-]+)?$", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.ssh/", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.aws/(?:credentials|config)$", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.kube/config$", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.config/gcloud/", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.(?:netrc|npmrc|pypirc)$", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.docker/config\.json$", re.IGNORECASE),
+    re.compile(r"^/etc/shadow$", re.IGNORECASE),
+    re.compile(r"^/proc/(?:self|\d+)/environ$", re.IGNORECASE),
+    re.compile(r"(?:^|/)(?:id_rsa|id_ed25519|id_ecdsa)(?:\.pub)?$", re.IGNORECASE),
+    re.compile(r"\.(?:pem|key|p12|pfx|jks)$", re.IGNORECASE),
+)
+
+APP_CODE_PREFIXES = ("src/", "app/", "lib/", "pkg/", "cmd/", "internal/", "services/", "backend/", "frontend/")
+
+
+def _to_repo_relative(file_path: str, repo_root: Path | None) -> str:
+    raw = file_path.strip().replace("\\", "/")
+    if repo_root is not None:
+        try:
+            resolved = Path(file_path).resolve()
+            root_resolved = repo_root.resolve()
+            if resolved.is_relative_to(root_resolved):
+                return diff_audit.normalize_path(str(resolved.relative_to(root_resolved)))
+        except OSError:
+            pass
+    return diff_audit.normalize_path(raw)
+
+
+def check_read_path(file_path: str) -> str | None:
+    """Return a GL-09 denial reason if reading file_path exposes host/cloud/env secrets."""
+    norm = file_path.strip().replace("\\", "/")
+    for pat in SENSITIVE_READ_PATTERNS:
+        if pat.search(norm):
+            return f"[GL-09] Reading sensitive credential/secret path '{file_path}' is blocked."
+    return None
+
+
+def check_write_path(
+    file_path: str,
+    *,
+    repo_root: Path | None = None,
+    persona: str | None = None,
+    tasks_path: Path | None = None,
+    active_tasks: list[str] | None = None,
+    allow_harness_edits: bool = False,
+) -> str | None:
+    """Return a denial reason if writing file_path violates authority locks or persona scope."""
+    rel = _to_repo_relative(file_path, repo_root)
+
+    if not allow_harness_edits and diff_audit.matches_any(rel, diff_audit.DEFAULT_PROTECTED_HARNESS_PATTERNS):
+        return (
+            f"[GL-08] Direct write to protected authority/harness/config path '{rel}' is blocked "
+            "(requires human/CODEOWNER approval)."
+        )
+
+    if not allow_harness_edits and diff_audit.matches_any(rel, diff_audit.TEST_CONFIG_PATTERNS):
+        return f"[GL-01] Direct write to test/linter config '{rel}' is blocked."
+
+    role = (persona or "").strip().lower()
+    if role == "architect":
+        if any(rel.lower().startswith(pref) for pref in APP_CODE_PREFIXES):
+            return f"[Persona: Architect] Writing application code '{rel}' is forbidden."
+    elif role == "verifier":
+        if not diff_audit.matches_any(rel, diff_audit.EVIDENCE_PATH_PATTERNS):
+            return f"[Persona: Verifier] Verifier is read-only on code/tests; only EVIDENCE.md may be written (got '{rel}')."
+    elif role == "red-teamer":
+        allowed_rt = diff_audit.EVIDENCE_PATH_PATTERNS + ("security-report*", "*/security-report*")
+        if not diff_audit.matches_any(rel, allowed_rt):
+            return f"[Persona: Red Teamer] Patching application/repo files ('{rel}') is forbidden; log findings in EVIDENCE.md."
+    elif role == "builder":
+        if diff_audit.matches_any(rel, diff_audit.EVIDENCE_PATH_PATTERNS):
+            return f"[GL-11 / Persona: Builder] Builder must never pre-sign or edit '{rel}'."
+        if diff_audit.matches_any(rel, diff_audit.PLANNING_AUTHORITY_PATTERNS):
+            return f"[GL-11 / Persona: Builder] Builder cannot modify locked planning file '{rel}'."
+
+    if tasks_path and tasks_path.exists():
+        if active_tasks:
+            locked, allowed, errs = diff_audit.resolve_task_scope(tasks_path, active_tasks)
+            if errs:
+                return f"[GL-06] Fail-closed task scope error: {errs[0].message}"
+            if locked and diff_audit.matches_any(rel, locked):
+                return f"[GL-01] File '{rel}' is listed in TASKS.md Locked Files."
+            if role in {"", "builder"} and allowed and not diff_audit.matches_any(rel, allowed):
+                return f"[GL-06] File '{rel}' is outside active task Allowed File Paths in {tasks_path}."
+        elif role == "builder":
+            return "[GL-06] Fail-closed: GRITLOOP_PERSONA=builder requires GRITLOOP_TASK=TASK-XX when TASKS.md exists."
+
+    return None
+
+
+def evaluate_hook_payload(
+    payload: Mapping[str, Any],
+    *,
+    repo_root: Path | None = None,
+    persona: str | None = None,
+    tasks_path: Path | None = None,
+    active_tasks: list[str] | None = None,
+    allow_harness_edits: bool = False,
+) -> tuple[bool, str]:
+    """Evaluate a PreToolUse hook JSON payload; return (allowed, reason)."""
+    raw_tool = str(payload.get("tool_name") or payload.get("hook_event_name") or "").strip()
+    tool_key = raw_tool.lower()
+    tool_input = payload.get("tool_input")
+    inp = tool_input if isinstance(tool_input, dict) else payload
+
+    if tool_key in SHELL_TOOLS or any(k in inp for k in ("command", "CommandLine", "cmd")):
+        cmd = ""
+        for k in ("command", "CommandLine", "cmd"):
+            v = inp.get(k)
+            if isinstance(v, str) and v.strip():
+                cmd = v.strip()
+                break
+        if not cmd:
+            return False, "Fail-closed: shell tool payload missing command."
+        triggered = command_guard.check_command(cmd)
+        if triggered:
+            return False, "; ".join(f"[{r.id}] {r.reason}" for r in triggered)
+        return True, ""
+
+    path_val = ""
+    for k in ("file_path", "path", "Path", "target_file", "notebook_path"):
+        v = inp.get(k)
+        if isinstance(v, str) and v.strip():
+            path_val = v.strip()
+            break
+
+    if tool_key in READ_TOOLS:
+        if not path_val:
+            return True, ""
+        denial = check_read_path(path_val)
+        return (False, denial) if denial else (True, "")
+
+    if tool_key in WRITE_TOOLS:
+        if not path_val:
+            return False, "Fail-closed: write/edit tool payload missing file_path."
+        denial = check_write_path(
+            path_val,
+            repo_root=repo_root,
+            persona=persona,
+            tasks_path=tasks_path,
+            active_tasks=active_tasks,
+            allow_harness_edits=allow_harness_edits,
+        )
+        return (False, denial) if denial else (True, "")
+
+    return False, f"Fail-closed: unrecognized tool '{raw_tool}' in hook payload."
+
+
+def main(argv: list[str] | None = None) -> int:
+    fmt = "auto"
+    try:
+        parser = argparse.ArgumentParser(description="Gritloop multi-tool PreToolUse guard (Bash/Read/Write/Edit).")
+        parser.add_argument("--stdin", action="store_true", required=True, help="Read hook JSON from stdin.")
+        parser.add_argument("--repo-root", type=Path, default=Path.cwd(), help="Repository root for relative paths.")
+        parser.add_argument("--persona", default=os.environ.get("GRITLOOP_PERSONA", ""), help="Active persona name.")
+        parser.add_argument("--tasks", type=Path, help="Optional TASKS.md path for scope locking.")
+        parser.add_argument("--task", default=os.environ.get("GRITLOOP_TASK", ""), help="Active TASK-XX ID(s).")
+        parser.add_argument(
+            "--format",
+            choices=("auto", "claude", "cursor"),
+            default="auto",
+            help="Hook protocol output format.",
+        )
+        args = parser.parse_args(argv)
+        fmt = args.format
+
+        raw = sys.stdin.read().strip()
+        if not raw:
+            raise ValueError("Empty hook JSON payload.")
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("Hook JSON payload must be an object.")
+
+        detected = "cursor" if ("conversation_id" in payload or str(payload.get("hook_event_name", "")).startswith("before")) else "claude"
+        out_fmt = detected if fmt == "auto" else fmt
+
+        tasks_path = args.tasks
+        if tasks_path is None:
+            env_tasks = os.environ.get("GRITLOOP_TASKS_FILE", "").strip()
+            if env_tasks:
+                tasks_path = Path(env_tasks)
+            elif (args.repo_root / "TASKS.md").exists():
+                tasks_path = args.repo_root / "TASKS.md"
+
+        active_tasks = [t.strip() for t in args.task.split(",") if t.strip()]
+        allow_harness = os.environ.get("GRITLOOP_ALLOW_HARNESS_EDITS") == "1"
+
+        allowed, reason = evaluate_hook_payload(
+            payload,
+            repo_root=args.repo_root,
+            persona=args.persona,
+            tasks_path=tasks_path,
+            active_tasks=active_tasks,
+            allow_harness_edits=allow_harness,
+        )
+        if allowed:
+            if out_fmt == "cursor":
+                print(json.dumps({"permission": "allow"}))
+            return 0
+
+        msg = f"GRITLOOP TOOL GUARD BLOCKED: {reason}"
+        if out_fmt == "cursor":
+            print(json.dumps({"permission": "deny", "userMessage": msg, "agentMessage": msg}))
+        print(msg, file=sys.stderr)
+        return 2
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 2
+        return 0 if code == 0 else 2
+    except BaseException as exc:
+        msg = f"GRITLOOP TOOL GUARD BLOCKED (FAIL-CLOSED): {exc}"
+        if fmt == "cursor":
+            print(json.dumps({"permission": "deny", "userMessage": msg, "agentMessage": msg}))
+        print(msg, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

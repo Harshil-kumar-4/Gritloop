@@ -2,11 +2,11 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|Read|Write|Edit|MultiEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 harness/scripts/command_guard.py --stdin"
+            "command": "python -m harness.scripts.tool_guard --stdin"
           }
         ]
       }
