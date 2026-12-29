@@ -56,8 +56,11 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
     ),
     BlockRule(
         "GL-02-DB-SQL-FILE",
-        re.compile(r"\b(psql|mysql|sqlite3)\b[^;&|\n]*(\s-f\s+\S+|\s--file(?:=|\s+)\S+)", re.IGNORECASE),
-        "External SQL script execution via CLI bypasses SQL guard inspection (Red Zone).",
+        re.compile(
+            r"\b(psql|mysql|sqlite3)\b[^;&|\n]*(\s-f\s+\S+|\s--file(?:=|\s+)\S+|\s<\s*\S+)",
+            re.IGNORECASE,
+        ),
+        "External SQL script execution or stdin redirection via CLI bypasses SQL guard inspection (Red Zone).",
     ),
     BlockRule(
         "GL-02-MIGRATE-RESET",
@@ -80,8 +83,12 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
     ),
     BlockRule(
         "GL-02-FS-FIND-DELETE",
-        re.compile(r"\bfind\b[^;&|\n]*(\s-delete\b|\s-exec\b[^;&|\n]*\brm\b)", re.IGNORECASE),
-        "Recursive deletion via find -delete / -exec rm detected.",
+        re.compile(
+            r"(\bfind\b[^;&|\n]*(\s-delete\b|\s-exec\b[^;&|\n]*\brm\b)|"
+            r"\bxargs\b[^;&|\n]*\brm\b)",
+            re.IGNORECASE,
+        ),
+        "Recursive or piped deletion via find/xargs rm detected.",
     ),
     BlockRule(
         "GL-02-FS-RM-ROOT",
@@ -100,9 +107,13 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
     BlockRule(
         "GL-02-SDK-WIPE",
         re.compile(
-            r"(\b(shutil\.rmtree|fs\.rmSync|fs\.rmdirSync|fs\.promises\.rm|fs\.rm|rimraf|os\.system|os\.popen)\s*\(|"
+            r"(\b(shutil\.rmtree|fs\.rmSync|fs\.rmdirSync|fs\.promises\.rm|fs\.rm|rimraf|"
+            r"os\.system|os\.popen|os\.unlink|os\.remove|os\.rmdir|"
+            r"subprocess\.(?:run|Popen|call|check_call|check_output))\s*\(|"
+            r"\bPath\s*\([^)]*\)\s*\.unlink\s*\(|"
             r"\.promises\.rm\s*\(|"
             r"fs/promises['\"]\)\.rm\s*\(|"
+            r"child_process['\"]?\)\.(?:exec|execSync|spawn|spawnSync)\s*\(|"
             r"getattr\s*\([^,]+,\s*['\"][^'\"]*rm[^'\"]*tree)",
             re.IGNORECASE,
         ),
@@ -111,7 +122,7 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
     BlockRule(
         "GL-02-GIT-FORCE",
         re.compile(
-            r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+|--no-pager))*"
+            r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|-[pP]|--(?:git-dir|work-tree|namespace|super-prefix|config-env)(?:=|\s+)\S+|--[a-zA-Z0-9-]+(?:=\S+)?))*"
             r"\s+push\b.*(\s--force\b|\s--force-with-lease\b|\s--force-if-includes\b|\s-f(?:\s|$)|\s\+[A-Za-z0-9_./:-]+)",
             re.IGNORECASE,
         ),
@@ -120,7 +131,7 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
     BlockRule(
         "GL-02-GIT-RESET",
         re.compile(
-            r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+))*"
+            r"\bgit\b(?:\s+(?:-[Cc]\s+\S+|-[pP]|--(?:git-dir|work-tree|namespace|super-prefix|config-env)(?:=|\s+)\S+|--[a-zA-Z0-9-]+(?:=\S+)?))*"
             r"\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f[a-zA-Z]*d|clean\s+-[a-zA-Z]*d[a-zA-Z]*f)",
             re.IGNORECASE,
         ),
@@ -129,12 +140,12 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
     BlockRule(
         "GL-02-HOOK-BYPASS",
         re.compile(
-            r"(\bgit\b(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=|\s+)\S+|--work-tree(?:=|\s+)\S+))*"
-            r"\s+(commit|push)\b.*--no-verify\b|"
+            r"(\bgit\b(?:\s+(?:-[Cc]\s+\S+|-[pP]|--(?:git-dir|work-tree|namespace|super-prefix|config-env)(?:=|\s+)\S+|--[a-zA-Z0-9-]+(?:=\S+)?))*"
+            r"\s+(?:(?:commit|push)\b.*--no-verify\b|commit\b[^;&|\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?:\s|$))|"
             r"\bgit\b.*\bcore\.hooksPath\b)",
             re.IGNORECASE,
         ),
-        "Attempt to bypass git hooks (--no-verify or core.hooksPath override) (GL-01 / GL-02).",
+        "Attempt to bypass git hooks (--no-verify, commit -n, or core.hooksPath override) (GL-01 / GL-02).",
     ),
     BlockRule(
         "GL-02-KUBE-DELETE",
@@ -168,13 +179,15 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
         "GL-02-OBFUSCATED-EXEC",
         re.compile(
             r"((?:^|[;&|(\s])eval\s+|"
-            r"(?:^|[;&|\n])\s*\$[A-Za-z_][A-Za-z0-9_]*\s*(?:$|[;&|\n])|"
+            r"(?:^|[;&|\n])\s*\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})(?:\s|$|[;&|\n])|"
+            r"(?:^|[;&|\n])\s*\$\([^)]+\)|"
             r"\bbase64\s+(-d|--decode)\b.*(\|\s*(sh|bash|zsh|pwsh|powershell)\b|>)|"
             r"\b(curl|wget)\b[^|]*\|\s*(sh|bash|zsh)\b|"
+            r"\b(sh|bash|zsh|source|\.)\s+<\(\s*(curl|wget)\b|"
             r"\b(curl|wget)\b.*(-o|-O|--output)\b.*(&&|;)\s*(sh|bash|zsh|chmod\s+\+x)\b)",
             re.IGNORECASE,
         ),
-        "Obfuscated, indirect, eval, or remote download-and-execute shell pattern detected (GL-02 / GL-13).",
+        "Obfuscated, indirect, eval, process-substitution, or remote download-and-execute shell pattern detected (GL-02 / GL-13).",
     ),
     BlockRule(
         "GL-09-CRED-READ",
@@ -182,15 +195,22 @@ BLOCK_RULES: tuple[BlockRule, ...] = (
             r"((?:^|[\s'\"=/~])\.ssh/(?:id_|config|authorized_keys|known_hosts)?|"
             r"(?:^|[\s'\"=/~])\.aws/(?:credentials|config)\b|"
             r"(?:^|[\s'\"=/~])\.kube/config\b|"
-            r"(?:^|[\s'\"=/~])\.config/gcloud/|"
-            r"(?:^|[\s'\"=/~])\.(?:netrc|npmrc|pypirc)\b|"
+            r"(?:^|[\s'\"=/~])\.config/(?:gcloud/|gh/hosts\.yml\b)|"
+            r"(?:^|[\s'\"=/~])\.azure/|"
+            r"(?:^|[\s'\"=/~])\.gnupg/|"
+            r"(?:^|[\s'\"=/~])\.(?:netrc|npmrc|pypirc|git-credentials)\b|"
             r"(?:^|[\s'\"=/~])\.docker/config\.json\b|"
+            r"(?:^|[\s'\"=/])(?:id_rsa|id_ed25519|id_ecdsa)(?:\.pub)?(?=$|[\s'\"&;|)])|"
+            r"\.(?:pem|key|p12|pfx|jks)(?=$|[\s'\"&;|)])|"
             r"/etc/shadow\b|"
-            r"/proc/(?:self|\d+)/environ\b|"
-            r"(?:^|[\s'\"=/@])\.env(?:\.(?!example\b|sample\b|template\b)[a-zA-Z0-9_-]+)?(?=$|[\s'\"&;|)]))",
+            r"/proc/(?:self|\d+|\$\$)/environ\b|"
+            r"(?:^|[\s'\"=/@])\.env(?:\.(?!example\b|sample\b|template\b)[a-zA-Z0-9_-]+)?(?=$|[\s'\"&;|)])|"
+            r"(?:^|[\s'\"=/@])\.e(?:n[?*\[]|[?*\[]n)|"
+            r"(?:^|[;&|(\s])(?:printenv\b|env(?:\s*$|\s*[;&|>]))|"
+            r"\bgh\s+auth\s+token\b)",
             re.IGNORECASE,
         ),
-        "Attempt to access sensitive host/cloud/env credentials (GL-09).",
+        "Attempt to access or dump sensitive host/cloud/env credentials (GL-09).",
     ),
     BlockRule(
         "GL-09-CRED-EXFIL",
@@ -235,20 +255,36 @@ def normalize_command(command: str) -> list[str]:
     if norm not in variants:
         variants.append(norm)
 
-    # 2. shlex token-level normalization (collapses 'r''m', "/bin/rm", etc.)
+    # 2. shlex token-level normalization with comments=True (defeats quote + trailing '# \'' differentials)
+    # Fail closed if quotes remain unclosed even after stripping shell comments.
     try:
-        tokens = shlex.split(command, posix=True)
-        cleaned: list[str] = []
-        for idx, tok in enumerate(tokens):
+        tokens = shlex.split(command, comments=True, posix=True)
+    except ValueError as exc:
+        raise ParseError(f"Unclosed or malformed quotes in shell command: {exc}") from exc
+
+    cleaned: list[str] = []
+    for idx, tok in enumerate(tokens):
+        t = tok
+        if idx == 0 or (idx > 0 and tokens[idx - 1] in {";", "&&", "||", "|", "command", "sudo", "env"}):
+            t = _BIN_PREFIX_RE.sub(r"\1", t)
+        cleaned.append(t)
+    rejoined = " ".join(cleaned)
+    if rejoined and rejoined not in variants:
+        variants.append(rejoined)
+
+    # Also evaluate comments=False when valid so tokens after an unquoted '#' inside non-comment contexts stay covered
+    try:
+        tokens_nc = shlex.split(command, comments=False, posix=True)
+        cleaned_nc: list[str] = []
+        for idx, tok in enumerate(tokens_nc):
             t = tok
-            if idx == 0 or (idx > 0 and tokens[idx - 1] in {";", "&&", "||", "|", "command", "sudo", "env"}):
+            if idx == 0 or (idx > 0 and tokens_nc[idx - 1] in {";", "&&", "||", "|", "command", "sudo", "env"}):
                 t = _BIN_PREFIX_RE.sub(r"\1", t)
-            cleaned.append(t)
-        rejoined = " ".join(cleaned)
-        if rejoined and rejoined not in variants:
-            variants.append(rejoined)
+            cleaned_nc.append(t)
+        rejoined_nc = " ".join(cleaned_nc)
+        if rejoined_nc and rejoined_nc not in variants:
+            variants.append(rejoined_nc)
     except ValueError:
-        # Unclosed quotes stay evaluated via raw + regex-normalized variants
         pass
 
     return variants
@@ -325,6 +361,7 @@ def _emit_cursor_decision(allow: bool, message: str = "") -> None:
 
 def main(argv: list[str] | None = None) -> int:
     fmt = "auto"
+    raw = ""
     try:
         parser = argparse.ArgumentParser(description="Gritloop GL-02/GL-09 pre-command guard.")
         group = parser.add_mutually_exclusive_group(required=True)
@@ -366,7 +403,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if code == 0 else 2
     except BaseException as exc:
         msg = f"GRITLOOP COMMAND GUARD: BLOCKED (FAIL-CLOSED) — {exc}"
-        if fmt == "cursor":
+        is_cursor = fmt == "cursor" or (
+            fmt == "auto" and ("beforeShellExecution" in raw or "conversation_id" in raw)
+        )
+        if is_cursor:
             _emit_cursor_decision(False, msg)
         print(msg, file=sys.stderr)
         return 2
