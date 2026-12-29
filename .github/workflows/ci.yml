@@ -30,26 +30,20 @@ jobs:
       - name: Run worked example acceptance tests (examples/invoice-api)
         run: python3 -m unittest discover -s examples/invoice-api/tests -v
 
-      - name: Verify worked example CI-attested EVIDENCE.md gate (Code-Tree SHA)
+      - name: Verify worked example CI-attested EVIDENCE.md gate (strict Code-Tree SHA)
         run: |
           TREE_SHA=$(python3 harness/scripts/ci_attest.py code-tree-sha --repo-root examples/invoice-api)
-          python3 harness/scripts/ci_attest.py attest \
-            --repo-root examples/invoice-api \
-            --head-sha "$(git rev-parse HEAD)" \
-            --ci-run-id "ci-${GITHUB_RUN_ID:-local}" \
-            --verifier-identity "github-actions/gritloop-ci" \
-            --test-exit-code 0 \
-            --diff-audit-exit-code 0 \
-            --out /tmp/example-attestation.json
           python3 harness/scripts/check_evidence.py \
             --prd examples/invoice-api/PRD.md \
             --evidence examples/invoice-api/EVIDENCE.md \
             --repo-root examples/invoice-api \
             --expected-code-tree-sha "${TREE_SHA}" \
-            --ci-artifact /tmp/example-attestation.json \
+            --ci-artifact examples/invoice-api/ci-attestation.json \
             --require-ci-artifact \
+            --require-human-review \
             --require-release \
-            --strict-audit
+            --strict-audit \
+            --strict-ci
 
       - name: Verify CLI entrypoints & GL-02/GL-09 fail-closed behavior
         run: |
@@ -72,35 +66,28 @@ jobs:
             fi
           done
 
-      - name: Verify Gritloop workflows obey own GL-13 SHA-pinning invariant
+      - name: Verify Gritloop workflows & action.yml obey own GL-13 SHA-pinning invariant
         run: |
           python3 - <<'PY'
           import sys
           from pathlib import Path
           from harness.scripts import diff_audit
 
-          for wf in (Path("harness/ci/gritloop-gate.yml"), Path(".github/workflows/ci.yml")):
+          targets = (
+              (Path("harness/ci/gritloop-gate.yml"), ".github/workflows/gritloop-gate.yml"),
+              (Path(".github/workflows/ci.yml"), ".github/workflows/ci.yml"),
+              (Path("action.yml"), "action.yml"),
+          )
+          for wf, virtual_path in targets:
               lines = wf.read_text(encoding="utf-8").splitlines()
               added = "\n".join(f"+{ln}" for ln in lines)
-              fake_diff = f"diff --git a/.github/workflows/{wf.name} b/.github/workflows/{wf.name}\n--- /dev/null\n+++ b/.github/workflows/{wf.name}\n@@ -0,0 +1,{len(lines)} @@\n{added}\n"
+              fake_diff = f"diff --git a/{virtual_path} b/{virtual_path}\n--- /dev/null\n+++ b/{virtual_path}\n@@ -0,0 +1,{len(lines)} @@\n{added}\n"
               gl13 = [f for f in diff_audit.audit_diff(fake_diff, allow_harness_edits=True) if f.loophole == "GL-13"]
               if gl13:
                   print(f"SELF-VIOLATION in {wf}: {gl13}", file=sys.stderr)
                   sys.exit(1)
-          print("All repository workflows verified GL-13 SHA-pinned cleanly.")
+          print("All repository workflows and action.yml verified GL-13 SHA-pinned cleanly.")
           PY
-
-      - name: Dogfood base-branch diff_audit.py on pull requests
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          mkdir -p /tmp/gritloop-base
-          if git show "origin/${BASE_REF}:harness/scripts/diff_audit.py" > /tmp/gritloop-base/diff_audit.py 2>/dev/null; then
-            python3 /tmp/gritloop-base/diff_audit.py --base "origin/${BASE_REF}" --allow-harness-edits
-          else
-            python3 harness/scripts/diff_audit.py --base "origin/${BASE_REF}" --allow-harness-edits
-          fi
 
       - name: Verify internal markdown links
         run: |
@@ -130,6 +117,30 @@ jobs:
           print("All internal markdown links verified cleanly.")
           PY
 
+  dogfood-audit:
+    name: Split-VM Base-Branch Diff Audit (Zero PR Exec)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head (no PR code executed)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Run base-branch diff_audit.py
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/gritloop-base
+          git show "origin/${BASE_REF}:harness/scripts/diff_audit.py" > /tmp/gritloop-base/diff_audit.py
+          python3 /tmp/gritloop-base/diff_audit.py --base "origin/${BASE_REF}" --allow-harness-edits
+
   secret-scan:
     name: Secret Scan (GL-04 / GL-09)
     runs-on: ubuntu-latest
@@ -143,3 +154,23 @@ jobs:
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast:
+    name: SAST Scan (GL-04)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run Semgrep SAST
+        uses: semgrep/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1
+        with:
+          config: p/default
+
+  sca:
+    name: Dependency Vulnerability Scan (GL-05 / GL-13)
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+    with:
+      scan-args: |-
+        --recursive
+        .

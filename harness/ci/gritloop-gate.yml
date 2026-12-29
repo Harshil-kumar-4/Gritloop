@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, edited]
+  pull_request_review:
+    types: [submitted, dismissed]
 
 permissions:
   contents: read
@@ -32,6 +34,7 @@ jobs:
       - name: Checkout PR head
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
       - name: Set up Python
@@ -82,10 +85,11 @@ jobs:
 
       - name: Extract authoritative harness scripts & planning docs from base branch
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           CHANGE_DIR: ${{ steps.meta.outputs.change_dir }}
           TIER: ${{ steps.meta.outputs.tier }}
         run: |
+          set -euo pipefail
           mkdir -p /tmp/gritloop-trusted/harness/scripts
           touch /tmp/gritloop-trusted/harness/__init__.py /tmp/gritloop-trusted/harness/scripts/__init__.py
           git show "origin/${BASE_REF}:harness/scripts/diff_audit.py" > /tmp/gritloop-trusted/harness/scripts/diff_audit.py
@@ -101,11 +105,13 @@ jobs:
       - name: Run Fail-Closed Diff Audit & Compute Code-Tree SHA
         id: audit
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          CHANGE_DIR: ${{ steps.meta.outputs.change_dir }}
           TIER: ${{ steps.meta.outputs.tier }}
           TASK_IDS: ${{ steps.meta.outputs.tasks }}
           PYTHONPATH: /tmp/gritloop-trusted
         run: |
+          set -euo pipefail
           if [ "${TIER}" = "0" ]; then
             python3 /tmp/gritloop-trusted/harness/scripts/diff_audit.py \
               --base "origin/${BASE_REF}" \
@@ -126,9 +132,65 @@ jobs:
             echo "red_zone=false" >> "$GITHUB_OUTPUT"
           fi
 
-          TREE_SHA=$(python3 /tmp/gritloop-trusted/harness/scripts/ci_attest.py code-tree-sha --repo-root .)
+          TREE_ARGS=(code-tree-sha --repo-root .)
+          if [ -n "${CHANGE_DIR}" ]; then
+            TREE_ARGS+=(--change-dir "${CHANGE_DIR}")
+          fi
+          TREE_SHA=$(python3 /tmp/gritloop-trusted/harness/scripts/ci_attest.py "${TREE_ARGS[@]}")
           echo "code_tree_sha=${TREE_SHA}" >> "$GITHUB_OUTPUT"
           echo "Computed Code-Tree SHA (excl. EVIDENCE.md): ${TREE_SHA}"
+
+  base-test-inventory:
+    name: Base-Branch Test Inventory (GL-01 Disappearance Baseline)
+    needs: [audit-scope-and-diff]
+    if: needs.audit-scope-and-diff.outputs.tier != '0'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted base commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Collect Base-Branch Test Inventory from JUnit XML
+        env:
+          GRITLOOP_TEST_CMD: ${{ vars.GRITLOOP_TEST_CMD }}
+          GRITLOOP_JUNIT_PATH: ${{ vars.GRITLOOP_JUNIT_PATH }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GRITLOOP_TEST_CMD}" ] || [ -z "${GRITLOOP_JUNIT_PATH}" ]; then
+            echo "FAIL-CLOSED (GL-01 / GL-03): Configure repository variables GRITLOOP_TEST_CMD and GRITLOOP_JUNIT_PATH." >&2
+            exit 1
+          fi
+          mkdir -p /tmp/gritloop-base-out
+          sh -c "${GRITLOOP_TEST_CMD}"
+          if [ ! -f "${GRITLOOP_JUNIT_PATH}" ]; then
+            echo "FAIL-CLOSED (GL-01): Base test run did not produce JUnit XML at '${GRITLOOP_JUNIT_PATH}'." >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from harness.scripts import ci_attest
+
+          parsed = ci_attest.parse_junit_xml(Path(os.environ["GRITLOOP_JUNIT_PATH"]))
+          Path("/tmp/gritloop-base-out/base-inventory.json").write_text(
+              json.dumps({"test_ids": parsed["test_ids"]}, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print(f"Recorded {len(parsed['test_ids'])} base-branch test(s).")
+          PY
+
+      - name: Upload base test inventory artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gritloop-base-inventory
+          path: /tmp/gritloop-base-out/base-inventory.json
+          retention-days: 30
 
   run-tests:
     name: Isolated Untrusted PR Test Execution
@@ -137,6 +199,8 @@ jobs:
     steps:
       - name: Checkout PR head
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -148,19 +212,22 @@ jobs:
           GRITLOOP_TEST_CMD: ${{ vars.GRITLOOP_TEST_CMD }}
           GRITLOOP_JUNIT_PATH: ${{ vars.GRITLOOP_JUNIT_PATH }}
         run: |
-          if [ -z "${GRITLOOP_TEST_CMD}" ]; then
-            echo "FAIL-CLOSED (GL-03): Configure repository variable GRITLOOP_TEST_CMD (e.g. 'pytest --junitxml=junit.xml' or 'npm test')." >&2
+          if [ -z "${GRITLOOP_TEST_CMD}" ] || [ -z "${GRITLOOP_JUNIT_PATH}" ]; then
+            echo "FAIL-CLOSED (GL-03): Configure repository variables GRITLOOP_TEST_CMD and GRITLOOP_JUNIT_PATH (e.g. 'pytest --junitxml=junit.xml' and 'junit.xml')." >&2
             exit 1
           fi
           mkdir -p /tmp/gritloop-out
+          rm -f "${GRITLOOP_JUNIT_PATH}"
           set +e
           sh -c "${GRITLOOP_TEST_CMD}"
           TEST_EXIT=$?
           set -e
           echo "{\"test_exit_code\": ${TEST_EXIT}}" > /tmp/gritloop-out/test-result.json
-          if [ -n "${GRITLOOP_JUNIT_PATH}" ] && [ -f "${GRITLOOP_JUNIT_PATH}" ]; then
-            cp "${GRITLOOP_JUNIT_PATH}" /tmp/gritloop-out/junit.xml
+          if [ ! -f "${GRITLOOP_JUNIT_PATH}" ]; then
+            echo "FAIL-CLOSED (GL-01 / GL-03): Test command did not produce required JUnit XML at '${GRITLOOP_JUNIT_PATH}'." >&2
+            exit 1
           fi
+          cp "${GRITLOOP_JUNIT_PATH}" /tmp/gritloop-out/junit.xml
           exit "${TEST_EXIT}"
 
       - name: Upload test execution artifact
@@ -173,7 +240,7 @@ jobs:
 
   verify-evidence:
     name: Clean-VM Evidence, Code-Tree SHA & PR Approval Gate
-    needs: [audit-scope-and-diff, run-tests]
+    needs: [audit-scope-and-diff, run-tests, base-test-inventory, secret-scan, sast, sca]
     if: needs.audit-scope-and-diff.outputs.tier != '0'
     runs-on: ubuntu-latest
     permissions:
@@ -183,6 +250,7 @@ jobs:
       - name: Checkout PR head (no PR code executed in this job)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
       - name: Set up Python
@@ -196,11 +264,18 @@ jobs:
           name: gritloop-test-results
           path: /tmp/gritloop-results
 
+      - name: Download trusted base test inventory artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gritloop-base-inventory
+          path: /tmp/gritloop-base-results
+
       - name: Extract authoritative verification scripts & base PRD.md
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           CHANGE_DIR: ${{ needs.audit-scope-and-diff.outputs.change_dir }}
         run: |
+          set -euo pipefail
           mkdir -p /tmp/gritloop-trusted/harness/scripts
           touch /tmp/gritloop-trusted/harness/__init__.py /tmp/gritloop-trusted/harness/scripts/__init__.py
           git show "origin/${BASE_REF}:harness/scripts/ci_attest.py" > /tmp/gritloop-trusted/harness/scripts/ci_attest.py
@@ -219,9 +294,13 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GRITLOOP_ATTESTATION_KEY: ${{ secrets.GRITLOOP_ATTESTATION_KEY }}
+          GRITLOOP_CI_ONLY: ${{ vars.GRITLOOP_CI_ONLY }}
           EXPECTED_TREE_SHA: ${{ needs.audit-scope-and-diff.outputs.code_tree_sha }}
           RED_ZONE: ${{ needs.audit-scope-and-diff.outputs.red_zone }}
           CHANGE_DIR: ${{ needs.audit-scope-and-diff.outputs.change_dir }}
+          SECRET_SCAN_RESULT: ${{ needs.secret-scan.result }}
+          SAST_RESULT: ${{ needs.sast.result }}
+          SCA_RESULT: ${{ needs.sca.result }}
           PYTHONPATH: /tmp/gritloop-trusted
         run: |
           python3 - <<'PY'
@@ -232,6 +311,11 @@ jobs:
           res_data = json.loads(Path("/tmp/gritloop-results/test-result.json").read_text(encoding="utf-8"))
           test_exit = int(res_data.get("test_exit_code", 1))
           junit_path = Path("/tmp/gritloop-results/junit.xml")
+          base_inv = Path("/tmp/gritloop-base-results/base-inventory.json")
+
+          if not junit_path.exists():
+              print("FAIL-CLOSED (GL-01 / GL-03): Required JUnit XML artifact is missing.", file=sys.stderr)
+              sys.exit(1)
 
           approvers = ci_attest.fetch_github_pr_approvers(
               os.environ["REPO_NAME"],
@@ -240,6 +324,13 @@ jobs:
               pr_author=os.environ.get("PR_AUTHOR"),
           )
 
+          extra_checks = {
+              "secret_scan": {"status": "pass" if os.environ.get("SECRET_SCAN_RESULT") == "success" else "fail"},
+              "sast": {"status": "pass" if os.environ.get("SAST_RESULT") == "success" else "fail"},
+              "sca": {"status": "pass" if os.environ.get("SCA_RESULT") == "success" else "fail"},
+          }
+
+          change_dir = os.environ.get("CHANGE_DIR", "")
           hmac_key = os.environ.get("GRITLOOP_ATTESTATION_KEY") or None
           att = ci_attest.build_attestation(
               repo_root=Path("."),
@@ -248,9 +339,12 @@ jobs:
               verifier_identity=f"github-actions/{os.environ['CI_WORKFLOW']}",
               test_exit_code=test_exit,
               diff_audit_exit_code=0,
-              junit_path=junit_path if junit_path.exists() else None,
+              junit_path=junit_path,
+              base_inventory_path=base_inv if base_inv.exists() else None,
               approvers=approvers,
+              extra_checks=extra_checks,
               hmac_secret=hmac_key,
+              change_dir=change_dir or None,
           )
           att_path = Path("/tmp/gritloop-trusted/ci-attestation.json")
           att_path.write_text(json.dumps(att, indent=2) + "\n", encoding="utf-8")
@@ -263,8 +357,14 @@ jobs:
               with open(step_summary, "a", encoding="utf-8") as fh:
                   fh.write(summary_md)
 
-          change_dir = os.environ.get("CHANGE_DIR", "")
           ev_path = Path(change_dir) / "EVIDENCE.md" if change_dir else Path("EVIDENCE.md")
+          ci_only = os.environ.get("GRITLOOP_CI_ONLY", "").lower() == "true"
+          if not ev_path.exists() and not ci_only:
+              print(
+                  f"FAIL-CLOSED (GL-12): Required '{ev_path}' is missing (set GRITLOOP_CI_ONLY=true to opt into CI-only mode).",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
           ev_text = ev_path.read_text(encoding="utf-8") if ev_path.exists() else None
 
           errors = check_evidence.validate_evidence(
@@ -276,7 +376,7 @@ jobs:
               require_ci_artifact=True,
               force_red_zone=(os.environ.get("RED_ZONE") == "true"),
               require_human_review=(os.environ.get("RED_ZONE") == "true"),
-              strict_ci=junit_path.exists(),
+              strict_ci=True,
               hmac_secret=hmac_key,
           )
           if errors:
@@ -284,7 +384,7 @@ jobs:
               for err in errors:
                   print(f"  - {err}", file=sys.stderr)
               sys.exit(1)
-          print("GRITLOOP EVIDENCE GATE: PASS (Code-Tree SHA, CI attestation & PR approvals verified)")
+          print("GRITLOOP EVIDENCE GATE: PASS (Code-Tree SHA, base test inventory, security scans & PR approvals verified)")
           PY
 
       - name: Archive immutable CI attestation artifact (GL-12)

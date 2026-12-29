@@ -359,11 +359,15 @@ diff --git a/tests/test_x.py b/tests/test_x.py
         pinned = "diff --git a/.github/workflows/scan.yml b/.github/workflows/scan.yml\n--- a/.github/workflows/scan.yml\n+++ b/.github/workflows/scan.yml\n@@ -1,1 +1,2 @@\n+  - uses: untrusted-org/custom-scanner@0123456789abcdef0123456789abcdef01234567\n"
         self.assertFalse(any(f.loophole == "GL-13" for f in diff_audit.audit_diff(pinned, allow_harness_edits=True)))
 
-        # Self-audit Gritloop's own workflows for GL-13 compliance
-        for wf in (REPO_ROOT / "harness/ci/gritloop-gate.yml", REPO_ROOT / ".github/workflows/ci.yml"):
+        # Self-audit Gritloop's own workflows and action.yml for GL-13 compliance
+        for wf, vpath in (
+            (REPO_ROOT / "harness/ci/gritloop-gate.yml", ".github/workflows/gritloop-gate.yml"),
+            (REPO_ROOT / ".github/workflows/ci.yml", ".github/workflows/ci.yml"),
+            (REPO_ROOT / "action.yml", "action.yml"),
+        ):
             lines = wf.read_text(encoding="utf-8").splitlines()
             added = "\n".join(f"+{ln}" for ln in lines)
-            d = f"diff --git a/.github/workflows/{wf.name} b/.github/workflows/{wf.name}\n--- /dev/null\n+++ b/.github/workflows/{wf.name}\n@@ -0,0 +1,{len(lines)} @@\n{added}\n"
+            d = f"diff --git a/{vpath} b/{vpath}\n--- /dev/null\n+++ b/{vpath}\n@@ -0,0 +1,{len(lines)} @@\n{added}\n"
             gl13 = [f for f in diff_audit.audit_diff(d, allow_harness_edits=True) if f.loophole == "GL-13"]
             self.assertEqual(gl13, [], msg=f"Workflow {wf} self-violated GL-13: {gl13}")
 

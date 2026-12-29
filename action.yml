@@ -20,6 +20,10 @@ inputs:
     description: "Gritloop tier (0, 1, or 2)."
     required: false
     default: "1"
+  change-dir:
+    description: "Optional custom change directory whose EVIDENCE.md is excluded from Code-Tree SHA."
+    required: false
+    default: ""
   allow-evidence-edit:
     description: "Allow EVIDENCE.md changes outside Active Task paths ('true' or 'false')."
     required: false
@@ -44,13 +48,22 @@ runs:
         TASKS_FILE: ${{ inputs.tasks-file }}
         ACTIVE_TASKS: ${{ inputs.active-tasks }}
         TIER: ${{ inputs.tier }}
+        CHANGE_DIR: ${{ inputs.change-dir }}
         ALLOW_EVIDENCE: ${{ inputs.allow-evidence-edit }}
       run: |
+        set -euo pipefail
         export PYTHONPATH="${ACTION_PATH}"
         if [ "${TIER}" = "0" ]; then
           python3 "${ACTION_PATH}/harness/scripts/diff_audit.py" --base "${BASE_REF}" --tier 0
         else
-          ARGS=(--base "${BASE_REF}" --tasks "${TASKS_FILE}" --task "${ACTIVE_TASKS}" --require-scope)
+          if [ -z "${TASKS_FILE}" ]; then
+            echo "FAIL-CLOSED (GL-06): tasks-file input is required when tier != 0." >&2
+            exit 1
+          fi
+          TRUSTED_TASKS=$(mktemp)
+          trap 'rm -f "${TRUSTED_TASKS}"' EXIT
+          git show "${BASE_REF}:${TASKS_FILE}" > "${TRUSTED_TASKS}"
+          ARGS=(--base "${BASE_REF}" --tasks "${TRUSTED_TASKS}" --task "${ACTIVE_TASKS}" --require-scope)
           if [ "${ALLOW_EVIDENCE}" = "true" ]; then
             ARGS+=(--allow-evidence-edit)
           fi
@@ -64,5 +77,9 @@ runs:
           echo "red_zone=false" >> "$GITHUB_OUTPUT"
         fi
 
-        TREE_SHA=$(python3 "${ACTION_PATH}/harness/scripts/ci_attest.py" code-tree-sha --repo-root .)
+        TREE_ARGS=(code-tree-sha --repo-root .)
+        if [ -n "${CHANGE_DIR}" ]; then
+          TREE_ARGS+=(--change-dir "${CHANGE_DIR}")
+        fi
+        TREE_SHA=$(python3 "${ACTION_PATH}/harness/scripts/ci_attest.py" "${TREE_ARGS[@]}")
         echo "code_tree_sha=${TREE_SHA}" >> "$GITHUB_OUTPUT"
