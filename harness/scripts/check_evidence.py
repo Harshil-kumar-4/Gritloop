@@ -195,6 +195,14 @@ def _sha_matches(a: str, b: str) -> bool:
     return al == bl or al.startswith(bl) or bl.startswith(al)
 
 
+def _tree_sha_matches(a: str, b: str) -> bool:
+    """Require full 64-char SHA-256 exact match for Code-Tree SHA binding."""
+    al, bl = a.strip().lower(), b.strip().lower()
+    if len(al) != 64 or len(bl) != 64:
+        return False
+    return al == bl and bool(re.fullmatch(r"[0-9a-f]{64}", al))
+
+
 def validate_ci_artifact(
     artifact: Mapping[str, Any],
     *,
@@ -229,12 +237,12 @@ def validate_ci_artifact(
 
     # Prefer Code-Tree SHA binding (avoids SHA-1 fixed-point deadlock with committed EVIDENCE.md)
     if expected_code_tree_sha:
-        if not art_tree_sha or not _sha_matches(art_tree_sha, expected_code_tree_sha):
+        if not art_tree_sha or not _tree_sha_matches(art_tree_sha, expected_code_tree_sha):
             errors.append(
                 f"GL-12: Expected code_tree_sha ({expected_code_tree_sha[:12]}) does not match "
                 f"CI attestation code_tree_sha ({art_tree_sha[:12] if art_tree_sha else 'MISSING'})."
             )
-        if evidence_code_tree_sha and art_tree_sha and not _sha_matches(art_tree_sha, evidence_code_tree_sha):
+        if evidence_code_tree_sha is not None and not _tree_sha_matches(art_tree_sha, evidence_code_tree_sha):
             errors.append(
                 f"GL-12: EVIDENCE.md Code Tree SHA ({evidence_code_tree_sha[:12]}) does not match "
                 f"CI attestation code_tree_sha ({art_tree_sha[:12]})."
@@ -280,10 +288,13 @@ def validate_ci_artifact(
         errors.append(f"GL-01: {len(missing)} base-branch test(s) disappeared in this PR: {', '.join(map(str, missing[:5]))}")
 
     req_cov = artifact.get("req_coverage")
-    if strict_ci and prd_reqs and isinstance(req_cov, dict):
-        for req_id in prd_reqs:
-            if not req_cov.get(req_id):
-                errors.append(f"GL-03: CI test run did not execute any test tagged with '{req_id}'.")
+    if strict_ci and prd_reqs:
+        if not isinstance(req_cov, dict):
+            errors.append("GL-03: Strict CI attestation missing 'req_coverage' mapping from JUnit execution.")
+        else:
+            for req_id in prd_reqs:
+                if not req_cov.get(req_id):
+                    errors.append(f"GL-03: CI test run did not execute any test tagged with '{req_id}'.")
 
     if is_red_zone and require_human_review:
         approvers = artifact.get("approvers")
@@ -342,13 +353,13 @@ def validate_evidence(
         errors.append(f"GL-03: Verifier Verdict must be PASS (found: {parsed.verifier_verdict or 'MISSING'}).")
 
     if expected_code_tree_sha:
-        if parsed.code_tree_sha and not _sha_matches(parsed.code_tree_sha, expected_code_tree_sha):
+        if not parsed.code_tree_sha:
+            errors.append("GL-12: EVIDENCE.md must record a 64-char Code Tree SHA when Code-Tree verification is enabled.")
+        elif not _tree_sha_matches(parsed.code_tree_sha, expected_code_tree_sha):
             errors.append(
                 f"GL-12: EVIDENCE.md Code Tree SHA ({parsed.code_tree_sha[:12]}) does not match "
                 f"expected Code Tree SHA ({expected_code_tree_sha[:12]})."
             )
-        elif not parsed.code_tree_sha and not parsed.commit_sha:
-            errors.append("GL-03: EVIDENCE.md must record a Code Tree SHA or Commit SHA.")
     else:
         if not parsed.commit_sha:
             errors.append("GL-03: EVIDENCE.md must record a valid Commit SHA (7–64 hex chars).")

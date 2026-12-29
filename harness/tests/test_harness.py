@@ -755,10 +755,26 @@ class TestEvidenceAttestAndTemplatesAdversarial(unittest.TestCase):
             sha2 = ci_attest.compute_code_tree_sha(root)
             self.assertEqual(sha1, sha2)
 
+            # Custom change_dir EVIDENCE.md is excluded when change_dir is provided
+            (root / "features" / "billing").mkdir(parents=True)
+            (root / "features" / "billing" / "EVIDENCE.md").write_text("custom\n", encoding="utf-8")
+            self.assertEqual(ci_attest.compute_code_tree_sha(root, change_dir="features/billing"), sha1)
+
             # Editing real code MUST change code_tree_sha
             (root / "src" / "app.py").write_text("def ok(): return 2\n", encoding="utf-8")
             sha3 = ci_attest.compute_code_tree_sha(root)
             self.assertNotEqual(sha1, sha3)
+
+            # Untracked files in a real git repo MUST change code_tree_sha
+            subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "T"], cwd=root, check=True)
+            subprocess.run(["git", "add", "src/app.py"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=root, check=True, capture_output=True)
+            sha_tracked = ci_attest.compute_code_tree_sha(root, change_dir="features/billing")
+            (root / "src" / "untracked.py").write_text("secret_bypass = 1\n", encoding="utf-8")
+            sha_with_untracked = ci_attest.compute_code_tree_sha(root, change_dir="features/billing")
+            self.assertNotEqual(sha_tracked, sha_with_untracked)
 
             # Signed attestation verification & tamper detection
             att = ci_attest.build_attestation(
@@ -888,6 +904,51 @@ class TestEvidenceAttestAndTemplatesAdversarial(unittest.TestCase):
             ci_art["tests_executed"] = 3
             ci_art["signature"] = ci_attest.sign_attestation(ci_art, "key123")
 
+            # Strict CI MUST fail closed when req_coverage is omitted
+            errs_missing_cov = check_evidence.validate_evidence(
+                tmpl_prd,
+                filled,
+                repo_root=root,
+                expected_code_tree_sha=tree_sha,
+                ci_artifact=ci_art,
+                require_ci_artifact=True,
+                strict_ci=True,
+                hmac_secret="key123",
+            )
+            self.assertTrue(any("req_coverage" in e for e in errs_missing_cov))
+
+            # Truncated 7-char Code Tree SHA and omitted Code Tree SHA in EVIDENCE.md must fail closed
+            ci_art["req_coverage"] = {
+                "REQ-01": ["tests.test_feature::test_req01"],
+                "REQ-02": ["tests.test_feature::test_req02"],
+                "REQ-03": ["tests.test_auth::test_req03"],
+            }
+            ci_art["signature"] = ci_attest.sign_attestation(ci_art, "key123")
+
+            errs_short = check_evidence.validate_evidence(
+                tmpl_prd,
+                filled.replace(tree_sha, tree_sha[:7]),
+                repo_root=root,
+                expected_code_tree_sha=tree_sha,
+                ci_artifact=ci_art,
+                require_ci_artifact=True,
+                strict_ci=True,
+                hmac_secret="key123",
+            )
+            self.assertTrue(any("Code Tree SHA" in e for e in errs_short))
+
+            errs_no_tree = check_evidence.validate_evidence(
+                tmpl_prd,
+                "\n".join(ln for ln in filled.splitlines() if "Code Tree SHA" not in ln),
+                repo_root=root,
+                expected_code_tree_sha=tree_sha,
+                ci_artifact=ci_art,
+                require_ci_artifact=True,
+                strict_ci=True,
+                hmac_secret="key123",
+            )
+            self.assertTrue(any("64-char Code Tree SHA" in e for e in errs_no_tree))
+
             errs = check_evidence.validate_evidence(
                 tmpl_prd,
                 filled,
@@ -926,6 +987,41 @@ class TestEvidenceAttestAndTemplatesAdversarial(unittest.TestCase):
         self.assertFalse(ok_pass)
         ok_fail, _ = ci_attest.verify_spec_red(f'"{sys.executable}" -c "assert 1 == 2"')
         self.assertTrue(ok_fail)
+
+    def test_fetch_github_pr_approvers_paginates_and_filters_untrusted_users(self) -> None:
+        from unittest import mock
+
+        class _FakeResp:
+            def __init__(self, body: list[dict], link: str = "") -> None:
+                self._body = json.dumps(body).encode("utf-8")
+                self.headers = {"Link": link}
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self) -> _FakeResp:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        page1 = [
+            {"user": {"login": "alice", "type": "User"}, "author_association": "MEMBER", "state": "APPROVED"},
+            {"user": {"login": "bob", "type": "User"}, "author_association": "OWNER", "state": "APPROVED"},
+            {"user": {"login": "stranger", "type": "User"}, "author_association": "NONE", "state": "APPROVED"},
+            {"user": {"login": "author", "type": "User"}, "author_association": "OWNER", "state": "APPROVED"},
+            {"user": {"login": "dependabot[bot]", "type": "Bot"}, "author_association": "COLLABORATOR", "state": "APPROVED"},
+        ]
+        page2 = [
+            {"user": {"login": "bob", "type": "User"}, "author_association": "OWNER", "state": "DISMISSED"},
+        ]
+        responses = iter([
+            _FakeResp(page1, link='<https://api.github.com/repos/o/r/pulls/1/reviews?page=2>; rel="next"'),
+            _FakeResp(page2),
+        ])
+        with mock.patch("urllib.request.urlopen", side_effect=lambda req, timeout=15: next(responses)):
+            approvers = ci_attest.fetch_github_pr_approvers("o/r", 1, "tok", pr_author="author")
+        self.assertEqual(approvers, ["alice"])
 
 
 class TestBootstrapUpgradeCliAndSandbox(unittest.TestCase):

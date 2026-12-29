@@ -32,26 +32,32 @@ from typing import Any
 
 EXCLUDED_WALK_DIRS = frozenset({".git", "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache"})
 REQ_TAG_RE = re.compile(r"\b(REQ[-_]?0*(\d+))\b", re.IGNORECASE)
+TRUSTED_APPROVER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+NEXT_LINK_RE = re.compile(r'<([^>]+)>;\s*rel="next"')
 
 
-def _is_evidence_path(rel_posix: str) -> bool:
+def _is_evidence_path(rel_posix: str, change_dir: str | None = None) -> bool:
     low = rel_posix.lower().lstrip("./")
     if low in {"evidence.md", "ci-attestation.json"}:
         return True
+    if change_dir:
+        cd = change_dir.strip().replace("\\", "/").strip("./").lower()
+        if cd and low in {f"{cd}/evidence.md", f"{cd}/ci-attestation.json"}:
+            return True
     return low.startswith(".gritloop/changes/") and (
         low.endswith("/evidence.md") or low.endswith("/ci-attestation.json")
     )
 
 
-def compute_code_tree_sha(repo_root: Path) -> str:
-    """Compute a deterministic SHA-256 over repo files excluding EVIDENCE.md."""
+def compute_code_tree_sha(repo_root: Path, *, change_dir: str | None = None) -> str:
+    """Compute a deterministic SHA-256 over repo files (including untracked non-ignored) excluding EVIDENCE.md."""
     root = repo_root.resolve()
     rel_paths: list[str] = []
 
     git_dir = root / ".git"
     if git_dir.exists():
         proc = subprocess.run(
-            ["git", "ls-files", "-z"],
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
             capture_output=True,
             cwd=str(root),
         )
@@ -60,7 +66,7 @@ def compute_code_tree_sha(repo_root: Path) -> str:
                 if not entry:
                     continue
                 norm = entry.replace("\\", "/")
-                if _is_evidence_path(norm):
+                if _is_evidence_path(norm, change_dir=change_dir):
                     continue
                 if (root / norm).is_file():
                     rel_paths.append(norm)
@@ -73,7 +79,7 @@ def compute_code_tree_sha(repo_root: Path) -> str:
             if any(part in EXCLUDED_WALK_DIRS for part in rel.parts):
                 continue
             norm = rel.as_posix()
-            if _is_evidence_path(norm):
+            if _is_evidence_path(norm, change_dir=change_dir):
                 continue
             rel_paths.append(norm)
 
@@ -182,34 +188,48 @@ def fetch_github_pr_approvers(
     pr_number: int,
     token: str,
     pr_author: str | None = None,
+    *,
+    max_pages: int = 20,
 ) -> list[str]:
-    """Query GitHub PR Reviews API for human approvers (latest state == APPROVED, excluding author)."""
-    url = f"https://api.github.com/repos/{repo}/pulls/{pr_number}/reviews?per_page=100"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "gritloop-ci-attest/0.6.0",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        reviews = json.loads(resp.read().decode("utf-8"))
+    """Query all pages of GitHub PR Reviews API for maintainer approvers (latest state == APPROVED)."""
+    url: str | None = f"https://api.github.com/repos/{repo}/pulls/{pr_number}/reviews?per_page=100"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "gritloop-ci-attest/0.6.0",
+    }
 
     latest_state: dict[str, str] = {}
-    for rev in reviews:
-        if not isinstance(rev, dict):
-            continue
-        user = rev.get("user") or {}
-        login = str(user.get("login") or "").strip()
-        user_type = str(user.get("type") or "")
-        state = str(rev.get("state") or "").upper()
-        if not login or user_type.lower() == "bot" or state not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
-            continue
-        if pr_author and login.lower() == pr_author.lower():
-            continue
-        latest_state[login] = state
+    pages = 0
+    while url and pages < max_pages:
+        pages += 1
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            reviews = json.loads(resp.read().decode("utf-8"))
+            link_hdr = resp.headers.get("Link", "") if hasattr(resp, "headers") and resp.headers else ""
+
+        if not isinstance(reviews, list):
+            raise ValueError("Unexpected non-list response from GitHub PR reviews API.")
+
+        for rev in reviews:
+            if not isinstance(rev, dict):
+                continue
+            user = rev.get("user") or {}
+            login = str(user.get("login") or "").strip()
+            user_type = str(user.get("type") or "")
+            assoc = str(rev.get("author_association") or "").upper()
+            state = str(rev.get("state") or "").upper()
+            if not login or user_type.lower() == "bot" or state not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+                continue
+            if assoc not in TRUSTED_APPROVER_ASSOCIATIONS:
+                continue
+            if pr_author and login.lower() == pr_author.lower():
+                continue
+            latest_state[login] = state
+
+        next_m = NEXT_LINK_RE.search(link_hdr)
+        url = next_m.group(1) if next_m else None
 
     return sorted(login for login, st in latest_state.items() if st == "APPROVED")
 
@@ -238,9 +258,10 @@ def build_attestation(
     approvers: list[str] | None = None,
     extra_checks: dict[str, dict[str, Any]] | None = None,
     hmac_secret: str | None = None,
+    change_dir: str | None = None,
 ) -> dict[str, Any]:
     """Build (and optionally HMAC-sign) a machine-generated CI attestation JSON object."""
-    code_tree_sha = compute_code_tree_sha(repo_root)
+    code_tree_sha = compute_code_tree_sha(repo_root, change_dir=change_dir)
     junit_info: dict[str, Any] = {}
     missing_tests: list[str] = []
 
@@ -347,6 +368,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_tree = sub.add_parser("code-tree-sha", help="Print deterministic SHA-256 of repo excluding EVIDENCE.md.")
     p_tree.add_argument("--repo-root", type=Path, default=Path("."))
+    p_tree.add_argument("--change-dir", default=None, help="Optional custom change directory whose EVIDENCE.md is excluded.")
 
     p_red = sub.add_parser("verify-spec-red", help="Phase 03 gate: verify newly locked specs fail on base code.")
     p_red.add_argument("--cmd", required=True, help="Acceptance test command to execute.")
@@ -354,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_att = sub.add_parser("attest", help="Build machine-generated CI attestation JSON from test results.")
     p_att.add_argument("--repo-root", type=Path, default=Path("."))
+    p_att.add_argument("--change-dir", default=None, help="Optional custom change directory whose EVIDENCE.md is excluded.")
     p_att.add_argument("--head-sha", required=True)
     p_att.add_argument("--ci-run-id", required=True)
     p_att.add_argument("--verifier-identity", required=True)
@@ -369,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.cmd == "code-tree-sha":
-        print(compute_code_tree_sha(args.repo_root))
+        print(compute_code_tree_sha(args.repo_root, change_dir=args.change_dir))
         return 0
 
     if args.cmd == "verify-spec-red":
@@ -391,6 +414,7 @@ def main(argv: list[str] | None = None) -> int:
             base_inventory_path=args.base_inventory,
             approvers=approvers,
             hmac_secret=hmac_secret or None,
+            change_dir=args.change_dir,
         )
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(att, indent=2) + "\n", encoding="utf-8")
