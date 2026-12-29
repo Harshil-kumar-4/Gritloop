@@ -26,40 +26,103 @@ DEFAULT_ALLOWLIST = (
     "proxy.golang.org",
     "crates.io",
     "static.crates.io",
-    "github.com",
-    "objects.githubusercontent.com",
 )
 
 
-def is_host_allowed(host: str, allowlist: tuple[str, ...]) -> tuple[bool, str]:
-    """Return (allowed, reason) checking allowlist AND rejecting private/metadata IPs."""
+def _host_matches_allowlist(clean: str, allowlist: tuple[str, ...]) -> bool:
+    for entry in allowlist:
+        dom = entry.strip().lower().rstrip(".")
+        if not dom:
+            continue
+        if dom.startswith("."):
+            suffix = dom[1:]
+            if clean == suffix or clean.endswith("." + suffix):
+                return True
+        elif clean == dom:
+            return True
+    return False
+
+
+def _is_forbidden_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        if _is_forbidden_ip(ip.ipv4_mapped):
+            return True
+    return (
+        not ip.is_global
+        or ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def resolve_allowed_host(
+    host: str, allowlist: tuple[str, ...]
+) -> tuple[bool, str, list[tuple[int, str]]]:
+    """Validate host against allowlist & DNS and return pinned (family, ip) targets."""
     clean = host.strip().lower().rstrip(".")
     if not clean:
-        return False, "Empty destination host."
+        return False, "Empty destination host.", []
 
     # Reject direct IP literals unconditionally (defeats raw metadata/SSRF calls)
     try:
         ipaddress.ip_address(clean.strip("[]"))
-        return False, f"Direct IP egress blocked: {clean}"
+        return False, f"Direct IP egress blocked: {clean}", []
     except ValueError:
         pass
 
-    if not any(clean == dom or clean.endswith("." + dom) for dom in allowlist):
-        return False, f"Host '{clean}' not in egress allowlist."
+    if not _host_matches_allowlist(clean, allowlist):
+        return False, f"Host '{clean}' not in egress allowlist.", []
 
-    # Resolve DNS and verify NO resolved address is private, loopback, or link-local (169.254.169.254)
+    # Resolve DNS once and verify EVERY resolved address is strictly globally routable
     try:
-        infos = socket.getaddrinfo(clean, None)
+        infos = socket.getaddrinfo(clean, None, type=socket.SOCK_STREAM)
     except OSError as exc:
-        return False, f"DNS resolution failed for '{clean}': {exc}"
+        return False, f"DNS resolution failed for '{clean}': {exc}", []
 
+    pinned: list[tuple[int, str]] = []
+    seen_ips: set[str] = set()
     for info in infos:
-        addr_str = info[4][0]
+        family = int(info[0])
+        addr_str = str(info[4][0])
         ip = ipaddress.ip_address(addr_str)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
-            return False, f"Host '{clean}' resolved to forbidden internal/metadata IP {addr_str}."
+        if _is_forbidden_ip(ip):
+            return (
+                False,
+                f"Host '{clean}' resolved to forbidden non-global/internal/metadata IP {addr_str}.",
+                [],
+            )
+        if addr_str not in seen_ips:
+            seen_ips.add(addr_str)
+            pinned.append((family, addr_str))
 
-    return True, "allowed"
+    if not pinned:
+        return False, f"No usable global addresses resolved for '{clean}'.", []
+
+    return True, "allowed", pinned
+
+
+def is_host_allowed(host: str, allowlist: tuple[str, ...]) -> tuple[bool, str]:
+    """Return (allowed, reason) checking allowlist AND rejecting non-global/metadata IPs."""
+    ok, reason, _ = resolve_allowed_host(host, allowlist)
+    return ok, reason
+
+
+def _connect_pinned(targets: list[tuple[int, str]], port: int, timeout: float = 15.0) -> socket.socket:
+    """Connect directly to a validated IP target without triggering a second DNS lookup."""
+    last_exc: OSError | None = None
+    for family, addr_str in targets:
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        sock.settimeout(timeout)
+        try:
+            sock.connect((addr_str, port))
+            return sock
+        except OSError as exc:
+            sock.close()
+            last_exc = exc
+    raise last_exc or OSError("Unable to connect to any validated upstream address.")
 
 
 class _ThreadedHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -72,17 +135,20 @@ def make_handler(allowlist: tuple[str, ...]) -> type[BaseHTTPRequestHandler]:
         protocol_version = "HTTP/1.1"
 
         def do_CONNECT(self) -> None:
-            host, _, port_s = self.path.partition(":")
-            port = int(port_s) if port_s.isdigit() else 443
-            if port not in {80, 443}:
-                self.send_error(403, f"Port {port} forbidden by Gritloop egress proxy.")
+            host, sep, port_s = self.path.rpartition(":")
+            if not sep or not host or not port_s.isdigit():
+                self.send_error(400, "Malformed CONNECT authority (host:443 required).")
                 return
-            ok, reason = is_host_allowed(host, allowlist)
+            port = int(port_s)
+            if port != 443:
+                self.send_error(403, f"Port {port} forbidden by Gritloop egress proxy (HTTPS 443 only).")
+                return
+            ok, reason, pinned = resolve_allowed_host(host, allowlist)
             if not ok:
                 self.send_error(403, f"Gritloop Egress Proxy BLOCKED: {reason}")
                 return
             try:
-                upstream = socket.create_connection((host, port), timeout=15)
+                upstream = _connect_pinned(pinned, port, timeout=15.0)
             except OSError as exc:
                 self.send_error(502, f"Upstream connection failed: {exc}")
                 return

@@ -895,12 +895,54 @@ class TestBootstrapUpgradeCliAndSandbox(unittest.TestCase):
             self.assertTrue((target2 / ".gritloop/changes/CHG-042/TASKS.md").exists())
 
     def test_egress_proxy_blocks_metadata_ips_and_unlisted_domains(self) -> None:
+        import socket
+        import threading
+        from unittest import mock
+
         ok_meta, _ = egress_proxy.is_host_allowed("169.254.169.254", egress_proxy.DEFAULT_ALLOWLIST)
         self.assertFalse(ok_meta)
         ok_loop, _ = egress_proxy.is_host_allowed("127.0.0.1", egress_proxy.DEFAULT_ALLOWLIST)
         self.assertFalse(ok_loop)
         ok_evil, _ = egress_proxy.is_host_allowed("exfil.evil.example", egress_proxy.DEFAULT_ALLOWLIST)
         self.assertFalse(ok_evil)
+        # github.com & gist.github.com removed from default allowlist to close GL-09 exfil channel
+        ok_gh, _ = egress_proxy.is_host_allowed("github.com", egress_proxy.DEFAULT_ALLOWLIST)
+        self.assertFalse(ok_gh)
+        ok_sub, _ = egress_proxy.is_host_allowed("evil.pypi.org", egress_proxy.DEFAULT_ALLOWLIST)
+        self.assertFalse(ok_sub)
+
+        # RFC 6598 CGNAT / Alibaba metadata (100.64.0.0/10) and IPv4-mapped IPv6 rejected
+        fake_cgnat = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("100.100.100.200", 0))]
+        with mock.patch("socket.getaddrinfo", return_value=fake_cgnat):
+            ok_cg, reason_cg, pinned_cg = egress_proxy.resolve_allowed_host("pypi.org", egress_proxy.DEFAULT_ALLOWLIST)
+            self.assertFalse(ok_cg)
+            self.assertIn("100.100.100.200", reason_cg)
+            self.assertEqual(pinned_cg, [])
+
+        fake_v6_mapped = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::ffff:169.254.169.254", 0, 0, 0))]
+        with mock.patch("socket.getaddrinfo", return_value=fake_v6_mapped):
+            ok_v6, _, _ = egress_proxy.resolve_allowed_host("pypi.org", egress_proxy.DEFAULT_ALLOWLIST)
+            self.assertFalse(ok_v6)
+
+        # Live localhost socket test of CONNECT port enforcement & HTTP rejection
+        handler = egress_proxy.make_handler(egress_proxy.DEFAULT_ALLOWLIST)
+        srv = egress_proxy._ThreadedHTTPServer(("127.0.0.1", 0), handler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            def _send(req_bytes: bytes) -> str:
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+                    s.sendall(req_bytes)
+                    return s.recv(4096).decode("utf-8", errors="replace")
+
+            self.assertIn("403", _send(b"CONNECT pypi.org:80 HTTP/1.1\r\nHost: pypi.org:80\r\n\r\n"))
+            self.assertIn("400", _send(b"CONNECT pypi.org:notaport HTTP/1.1\r\nHost: pypi.org\r\n\r\n"))
+            self.assertIn("403", _send(b"CONNECT github.com:443 HTTP/1.1\r\nHost: github.com:443\r\n\r\n"))
+            self.assertIn("403", _send(b"GET http://exfil.evil.example/ HTTP/1.1\r\nHost: exfil.evil.example\r\n\r\n"))
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_unified_cli_version_and_cmd_guard(self) -> None:
         buf = io.StringIO()

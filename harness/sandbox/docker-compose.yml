@@ -8,6 +8,7 @@
 services:
   egress-proxy:
     image: python:3.12-slim-bookworm
+    user: "65534:65534"
     command: ["python3", "/proxy/egress_proxy.py", "--bind", "0.0.0.0", "--port", "3128"]
     volumes:
       - ./egress_proxy.py:/proxy/egress_proxy.py:ro
@@ -15,6 +16,8 @@ services:
       - sandbox_internal
       - sandbox_egress
     read_only: true
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
 
@@ -51,6 +54,10 @@ services:
       - ../../AGENTS.md:/workspace/AGENTS.md:ro
       - ../../harness:/workspace/harness:ro
       - ../../personas:/workspace/personas:ro
+      - ../../security:/workspace/security:ro
+      - ../../.github:/workspace/.github:ro
+      - ../../.git/hooks:/workspace/.git/hooks:ro
+      # In adopter repos, also add :ro mounts for org-rules/, .claude/, .cursor/, PRD.md, TASKS.md, and tests/acceptance/
     networks:
       - sandbox_internal
     cap_drop:
