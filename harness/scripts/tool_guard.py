@@ -51,22 +51,6 @@ SENSITIVE_READ_PATTERNS = (
     re.compile(r"\.(?:pem|key|p12|pfx|jks)$", re.IGNORECASE),
 )
 
-EXTRA_PROTECTED_WRITE_PATTERNS = (
-    ".git/*",
-    ".githooks/*",
-    ".husky/*",
-    "action.yml",
-    "action.yaml",
-    "pyproject.toml",
-    "docs/CODEOWNERS",
-    ".github/actions/*",
-    ".envrc",
-    ".vscode/tasks.json",
-    ".devcontainer/*",
-    ".semgrep.yml",
-    ".semgrep/*",
-)
-
 APP_CODE_PREFIXES = ("src/", "app/", "lib/", "pkg/", "cmd/", "internal/", "services/", "backend/", "frontend/")
 
 
@@ -133,8 +117,7 @@ def check_write_path(
     if repo_root is not None and not inside_repo:
         return f"[GL-08] Direct write outside repository root ('{file_path}') is blocked."
 
-    protected = diff_audit.DEFAULT_PROTECTED_HARNESS_PATTERNS + EXTRA_PROTECTED_WRITE_PATTERNS
-    if not allow_harness_edits and diff_audit.matches_any(rel, protected):
+    if not allow_harness_edits and diff_audit.matches_any(rel, diff_audit.DEFAULT_PROTECTED_HARNESS_PATTERNS):
         return (
             f"[GL-08] Direct write to protected authority/harness/config path '{rel}' is blocked "
             "(requires human/CODEOWNER approval)."

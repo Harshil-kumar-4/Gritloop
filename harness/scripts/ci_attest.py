@@ -30,6 +30,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+try:
+    from harness import GRITLOOP_VERSION
+except ImportError:
+    GRITLOOP_VERSION = "0.6.0"
+
 EXCLUDED_WALK_DIRS = frozenset({".git", "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache"})
 REQ_TAG_RE = re.compile(r"\b(REQ[-_]?0*(\d+))\b", re.IGNORECASE)
 TRUSTED_APPROVER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
@@ -197,7 +202,7 @@ def fetch_github_pr_approvers(
         "Accept": "application/vnd.github+json",
         "Authorization": f"Bearer {token}",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": "gritloop-ci-attest/0.6.0",
+        "User-Agent": f"gritloop-ci-attest/{GRITLOOP_VERSION}",
     }
 
     latest_state: dict[str, str] = {}
@@ -293,7 +298,7 @@ def build_attestation(
         checks.update(extra_checks)
 
     attestation: dict[str, Any] = {
-        "schema_version": "0.6.0",
+        "schema_version": GRITLOOP_VERSION,
         "commit_sha": head_sha,
         "code_tree_sha": code_tree_sha,
         "ci_run_id": ci_run_id,

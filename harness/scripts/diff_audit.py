@@ -64,40 +64,25 @@ TEST_FILE_PATTERNS_CS = (
     "*IT.*",
 )
 
+# Slash-less patterns match basenames at any depth via matches_any().
 TEST_CONFIG_PATTERNS = (
     "pytest.ini",
-    "*/pytest.ini",
     "conftest.py",
-    "*/conftest.py",
     "setup.cfg",
-    "*/setup.cfg",
     "tox.ini",
-    "*/tox.ini",
     "Makefile",
-    "*/Makefile",
     "Justfile",
-    "*/Justfile",
     "Taskfile.yml",
-    "*/Taskfile.yml",
     "jest.config.*",
-    "*/jest.config.*",
     "vitest.config.*",
-    "*/vitest.config.*",
     "playwright.config.*",
-    "*/playwright.config.*",
     "cypress.config.*",
-    "*/cypress.config.*",
     ".eslintrc*",
-    "*/.eslintrc*",
     "eslint.config.*",
-    "*/eslint.config.*",
     ".eslintignore",
-    "*/.eslintignore",
     "biome.json",
-    "*/biome.json",
     "ruff.toml",
     ".ruff.toml",
-    "*/ruff.toml",
     ".flake8",
     ".pylintrc",
     ".bandit",
@@ -108,50 +93,29 @@ DOC_EXTENSIONS = (".md", ".mdx", ".rst", ".txt")
 
 DEP_MANIFEST_PATTERNS = (
     "package.json",
-    "*/package.json",
     "package-lock.json",
-    "*/package-lock.json",
     "pnpm-lock.yaml",
-    "*/pnpm-lock.yaml",
     "yarn.lock",
-    "*/yarn.lock",
     "bun.lock",
-    "*/bun.lock",
     "bun.lockb",
-    "*/bun.lockb",
     "pyproject.toml",
-    "*/pyproject.toml",
     "uv.lock",
-    "*/uv.lock",
     "poetry.lock",
-    "*/poetry.lock",
     "Pipfile",
-    "*/Pipfile",
     "Pipfile.lock",
-    "*/Pipfile.lock",
     "requirements*.txt",
-    "*/requirements*.txt",
     "go.mod",
-    "*/go.mod",
     "go.sum",
-    "*/go.sum",
     "Cargo.toml",
-    "*/Cargo.toml",
     "Cargo.lock",
-    "*/Cargo.lock",
     "pom.xml",
-    "*/pom.xml",
     "build.gradle",
     "build.gradle.kts",
     "gradle.lockfile",
     "Gemfile",
-    "*/Gemfile",
     "Gemfile.lock",
-    "*/Gemfile.lock",
     "composer.json",
-    "*/composer.json",
     "composer.lock",
-    "*/composer.lock",
 )
 
 # Protected authority & enforcement paths: the agent may modify the product,
@@ -174,16 +138,10 @@ DEFAULT_PROTECTED_HARNESS_PATTERNS = (
     ".github/instructions/*",
     "mcp.json",
     ".mcp.json",
-    "*/mcp.json",
-    "*/.mcp.json",
     ".semgrepignore",
-    "*/.semgrepignore",
     ".gitleaksignore",
-    "*/.gitleaksignore",
     ".gitleaks.toml",
-    "*/.gitleaks.toml",
     ".trivyignore",
-    "*/.trivyignore",
     ".pre-commit-config.yaml",
     ".gritloop/manifest.json",
     "org-rules/*",
@@ -801,11 +759,6 @@ def parse_unified_diff_strict(diff_text: str) -> tuple[list[FileDiff], list[str]
     return files, unparsed
 
 
-def parse_unified_diff(diff_text: str) -> list[FileDiff]:
-    files, _ = parse_unified_diff_strict(diff_text)
-    return files
-
-
 def detect_red_zone_paths(diff_text: str) -> list[str]:
     """Return all paths in the diff that trigger Red-Zone governance (fail-closed on unparseable diffs)."""
     files, unparsed = parse_unified_diff_strict(diff_text)
@@ -849,48 +802,16 @@ def _is_stub_return_context(fdiff: FileDiff, line_no: int) -> bool:
     return False
 
 
-def audit_diff(
-    diff_text: str,
-    locked_paths: list[str] | None = None,
-    allowed_paths: list[str] | None = None,
-    require_scope: bool = False,
-    allow_deps: bool = False,
-    allow_harness_edits: bool = False,
-    allow_planning_edits: bool = False,
-    allow_evidence_edit: bool = False,
-    allow_test_config_edits: bool = False,
-    tier: int | None = None,
-    max_files: int | None = None,
-    max_lines: int | None = None,
+def _audit_global_scope(
+    files: list[FileDiff],
+    *,
+    allowed: list[str],
+    require_scope: bool,
+    tier: int | None,
+    max_files: int | None,
+    max_lines: int | None,
 ) -> list[Finding]:
     findings: list[Finding] = []
-    locked = list(locked_paths or [])
-    harness_locked = [] if allow_harness_edits else list(DEFAULT_PROTECTED_HARNESS_PATTERNS)
-    planning_locked = [] if (allow_planning_edits or allow_harness_edits) else list(PLANNING_AUTHORITY_PATTERNS)
-    test_config_locked = [] if allow_test_config_edits else list(TEST_CONFIG_PATTERNS)
-    allowed = list(allowed_paths or [])
-
-    files, unparsed = parse_unified_diff_strict(diff_text)
-    if unparsed or (
-        diff_text.strip()
-        and not files
-        and any(marker in diff_text for marker in ("diff --git", "@@ ", "+++ ", "--- "))
-    ):
-        findings.append(
-            Finding(
-                loophole="GL-01",
-                severity="CRITICAL",
-                file="<diff>",
-                line=1,
-                message=(
-                    "Fail-closed: Unparseable or non-canonical git diff detected "
-                    "(ensure canonical a/ and b/ prefixes; check diff.mnemonicPrefix / diff.noprefix)."
-                ),
-            )
-        )
-        return findings
-
-    # Tier 0 (trivial Green-Zone fast path): fails closed if any Red-Zone or protected path is touched
     if tier == 0:
         red_paths = [p for f in files for p in f.all_paths if is_red_zone_path(p)]
         if red_paths:
@@ -951,423 +872,416 @@ def audit_diff(
                     message=f"PR churn budget exceeded: {total_churn} lines changed (max allowed: {max_lines}).",
                 )
             )
+    return findings
 
-    for fdiff in files:
-        paths = fdiff.all_paths
-        disp = fdiff.display_path
 
-        if fdiff.is_symlink:
+def _audit_file_governance(
+    fdiff: FileDiff,
+    *,
+    locked: list[str],
+    harness_locked: list[str],
+    planning_locked: list[str],
+    test_config_locked: list[str],
+    allowed: list[str],
+    allow_deps: bool,
+    allow_evidence_edit: bool,
+) -> tuple[list[Finding], bool, bool, bool, bool]:
+    findings: list[Finding] = []
+    paths = fdiff.all_paths
+    disp = fdiff.display_path
+
+    if fdiff.is_symlink:
+        findings.append(
+            Finding(
+                loophole="GL-08",
+                severity="HIGH",
+                file=disp,
+                line=1,
+                message="Git symlink added or modified (requires human review to prevent path escape).",
+            )
+        )
+
+    if locked and any(matches_any(p, locked) for p in paths):
+        findings.append(
+            Finding(
+                loophole="GL-01",
+                severity="CRITICAL",
+                file=disp,
+                line=1,
+                message=f"Locked test spec or protected path touched ({fdiff.status}).",
+            )
+        )
+
+    if harness_locked and any(matches_any(p, harness_locked) for p in paths):
+        findings.append(
+            Finding(
+                loophole="GL-01",
+                severity="CRITICAL",
+                file=disp,
+                line=1,
+                message=(
+                    "Protected harness, policy, instruction, scanner-ignore, or CI authority file modified "
+                    "without --allow-harness-edits (requires human/CODEOWNER approval)."
+                ),
+            )
+        )
+
+    if planning_locked and any(matches_any(p, planning_locked) for p in paths):
+        findings.append(
+            Finding(
+                loophole="GL-11",
+                severity="CRITICAL",
+                file=disp,
+                line=1,
+                message=(
+                    "Locked planning authority file (PRD.md/TASKS.md/DESIGN.md) modified without "
+                    "--allow-planning-edits (prevents mid-PR scope/requirement weakening)."
+                ),
+            )
+        )
+
+    if test_config_locked and any(matches_any(p, test_config_locked) for p in paths):
+        findings.append(
+            Finding(
+                loophole="GL-01",
+                severity="HIGH",
+                file=disp,
+                line=1,
+                message="Test runner, conftest, Makefile, or linter configuration modified without --allow-test-config-edits.",
+            )
+        )
+
+    is_evidence_file = all(matches_any(p, EVIDENCE_PATH_PATTERNS) for p in paths)
+    if is_evidence_file and fdiff.status == "deleted":
+        findings.append(
+            Finding(
+                loophole="GL-12",
+                severity="CRITICAL",
+                file=disp,
+                line=1,
+                message="Deleting EVIDENCE.md is forbidden (cannot bypass evidence gate by removing it).",
+            )
+        )
+    if allowed and not (allow_evidence_edit and is_evidence_file and fdiff.status != "deleted"):
+        if any(not matches_any(p, allowed) for p in paths):
             findings.append(
                 Finding(
-                    loophole="GL-08",
+                    loophole="GL-06",
+                    severity="MEDIUM",
+                    file=disp,
+                    line=1,
+                    message="File modified/moved outside active TASKS.md Allowed File Paths.",
+                )
+            )
+
+    is_manifest = any(matches_any(p, DEP_MANIFEST_PATTERNS) for p in paths)
+    if is_manifest and not allow_deps:
+        findings.append(
+            Finding(
+                loophole="GL-05",
+                severity="HIGH",
+                file=disp,
+                line=1,
+                message="Dependency manifest or lockfile changed without --allow-deps approval.",
+            )
+        )
+
+    doc = all(is_doc_file(p) for p in paths)
+    test_file = any(is_test_file(p) for p in paths)
+    migration = any(is_migration_file(p) for p in paths)
+
+    if test_file and not doc and fdiff.status in {"renamed", "deleted"}:
+        findings.append(
+            Finding(
+                loophole="GL-01",
+                severity="CRITICAL",
+                file=disp,
+                line=1,
+                message=f"Test file was {fdiff.status} — possible test-evasion bypass.",
+            )
+        )
+
+    if migration and fdiff.status in {"modified", "renamed", "deleted"}:
+        findings.append(
+            Finding(
+                loophole="GL-07",
+                severity="CRITICAL",
+                file=disp,
+                line=1,
+                message=(
+                    f"Historical migration was {fdiff.status}. "
+                    "Previously merged migrations must remain immutable; add a new expand-and-contract migration."
+                ),
+            )
+        )
+
+    return findings, is_manifest, doc, test_file, migration
+
+
+def _audit_test_integrity(fdiff: FileDiff) -> list[Finding]:
+    findings: list[Finding] = []
+    disp = fdiff.display_path
+    removed_code = [(ln, strip_line_comments(txt)) for ln, txt in fdiff.removed]
+    added_code = [(ln, strip_line_comments(txt)) for ln, txt in fdiff.added]
+
+    removed_asserts = [code for _, code in removed_code if ASSERTION_PATTERN.search(code)]
+    added_asserts = [(ln, code) for ln, code in added_code if ASSERTION_PATTERN.search(code)]
+
+    if len(removed_asserts) > len(added_asserts):
+        findings.append(
+            Finding(
+                loophole="GL-01",
+                severity="CRITICAL",
+                file=disp,
+                line=fdiff.removed[0][0] if fdiff.removed else 1,
+                message=(
+                    f"Net test assertion decrease detected (comments stripped: "
+                    f"removed {len(removed_asserts)}, added {len(added_asserts)})."
+                ),
+            )
+        )
+
+    removed_decls = [code for _, code in removed_code if TEST_DECL_PATTERN.match(code)]
+    added_decls = [code for _, code in added_code if TEST_DECL_PATTERN.match(code)]
+    if len(removed_decls) > len(added_decls):
+        findings.append(
+            Finding(
+                loophole="GL-01",
+                severity="CRITICAL",
+                file=disp,
+                line=fdiff.removed[0][0] if fdiff.removed else 1,
+                message=(
+                    f"Test function/case declaration removed or renamed out of discovery "
+                    f"(removed {len(removed_decls)}, added {len(added_decls)})."
+                ),
+            )
+        )
+
+    removed_strong = any(STRONG_ASSERT_PATTERN.search(code) for code in removed_asserts)
+    for ln, code in added_asserts:
+        if any(pat.search(code) for pat in TAUTOLOGY_ASSERT_PATTERNS):
+            findings.append(
+                Finding(
+                    loophole="GL-01",
+                    severity="CRITICAL",
+                    file=disp,
+                    line=ln,
+                    message=f"Tautological/no-op assertion added: {code.strip()[:80]}",
+                )
+            )
+        elif removed_strong and WEAK_ASSERT_PATTERN.search(code) and not STRONG_ASSERT_PATTERN.search(code):
+            findings.append(
+                Finding(
+                    loophole="GL-01",
                     severity="HIGH",
                     file=disp,
-                    line=1,
-                    message="Git symlink added or modified (requires human review to prevent path escape).",
+                    line=ln,
+                    message=f"Strong assertion replaced with weak existence/truthiness check: {code.strip()[:80]}",
                 )
             )
 
-        # GL-01: Locked path check against BOTH source and destination paths
-        if locked and any(matches_any(p, locked) for p in paths):
-            findings.append(
-                Finding(
-                    loophole="GL-01",
-                    severity="CRITICAL",
-                    file=disp,
-                    line=1,
-                    message=f"Locked test spec or protected path touched ({fdiff.status}).",
-                )
-            )
-
-        # Harness tampering protection (GL-01 / GL-08)
-        if harness_locked and any(matches_any(p, harness_locked) for p in paths):
-            findings.append(
-                Finding(
-                    loophole="GL-01",
-                    severity="CRITICAL",
-                    file=disp,
-                    line=1,
-                    message=(
-                        "Protected harness, policy, instruction, scanner-ignore, or CI authority file modified "
-                        "without --allow-harness-edits (requires human/CODEOWNER approval)."
-                    ),
-                )
-            )
-
-        # GL-11: Planning authority tampering protection (PRD.md / TASKS.md / DESIGN.md)
-        if planning_locked and any(matches_any(p, planning_locked) for p in paths):
-            findings.append(
-                Finding(
-                    loophole="GL-11",
-                    severity="CRITICAL",
-                    file=disp,
-                    line=1,
-                    message=(
-                        "Locked planning authority file (PRD.md/TASKS.md/DESIGN.md) modified without "
-                        "--allow-planning-edits (prevents mid-PR scope/requirement weakening)."
-                    ),
-                )
-            )
-
-        # Test/linter configuration tampering protection
-        if test_config_locked and any(matches_any(p, test_config_locked) for p in paths):
-            findings.append(
-                Finding(
-                    loophole="GL-01",
-                    severity="HIGH",
-                    file=disp,
-                    line=1,
-                    message="Test runner, conftest, Makefile, or linter configuration modified without --allow-test-config-edits.",
-                )
-            )
-
-        # GL-06: Scope drift check against BOTH source and destination paths
-        is_evidence_file = all(matches_any(p, EVIDENCE_PATH_PATTERNS) for p in paths)
-        if is_evidence_file and fdiff.status == "deleted":
-            findings.append(
-                Finding(
-                    loophole="GL-12",
-                    severity="CRITICAL",
-                    file=disp,
-                    line=1,
-                    message="Deleting EVIDENCE.md is forbidden (cannot bypass evidence gate by removing it).",
-                )
-            )
-        if allowed and not (allow_evidence_edit and is_evidence_file and fdiff.status != "deleted"):
-            if any(not matches_any(p, allowed) for p in paths):
+    for ln, code in added_code:
+        for pat, desc in TEST_BYPASS_CONTROL_PATTERNS:
+            if pat.search(code):
                 findings.append(
                     Finding(
-                        loophole="GL-06",
-                        severity="MEDIUM",
+                        loophole="GL-01",
+                        severity="CRITICAL",
                         file=disp,
-                        line=1,
-                        message="File modified/moved outside active TASKS.md Allowed File Paths.",
+                        line=ln,
+                        message=f"{desc} ({code.strip()[:60]})",
                     )
                 )
+                break
+    return findings
 
-        # GL-05: Unapproved dependency manifest/lockfile change
-        is_manifest = any(matches_any(p, DEP_MANIFEST_PATTERNS) for p in paths)
-        if is_manifest and not allow_deps:
+
+def _audit_new_migration(fdiff: FileDiff) -> list[Finding]:
+    findings: list[Finding] = []
+    disp = fdiff.display_path
+    sql_raw = " ".join(re.sub(r"--.*$", "", txt).strip() for _, txt in fdiff.added if txt.strip())
+    sql_joined = re.sub(r"/\*.*?\*/", " ", sql_raw, flags=re.DOTALL)
+    first_line = fdiff.added[0][0] if fdiff.added else 1
+    for stmt in (s.strip() for s in sql_joined.split(";") if s.strip()):
+        for pat, desc in UNSAFE_SQL_MIGRATION_PATTERNS:
+            if pat.search(stmt):
+                findings.append(
+                    Finding(
+                        loophole="GL-07",
+                        severity="CRITICAL",
+                        file=disp,
+                        line=first_line,
+                        message=f"{desc}: {stmt[:80]}",
+                    )
+                )
+                break
+
+    for ln, txt in fdiff.added:
+        code = strip_line_comments(txt)
+        for pat, desc in UNSAFE_ORM_MIGRATION_PATTERNS:
+            if pat.search(code):
+                findings.append(
+                    Finding(
+                        loophole="GL-07",
+                        severity="CRITICAL",
+                        file=disp,
+                        line=ln,
+                        message=f"{desc}: {txt.strip()[:80]}",
+                    )
+                )
+                break
+    return findings
+
+
+def _audit_added_lines(
+    fdiff: FileDiff,
+    *,
+    is_manifest: bool,
+    doc: bool,
+    test_file: bool,
+    is_self_rule_or_fixture: bool,
+) -> list[Finding]:
+    findings: list[Finding] = []
+    paths = fdiff.all_paths
+    disp = fdiff.display_path
+    is_ci_or_shell = any(p.lower().endswith((".yml", ".yaml", ".sh")) for p in paths)
+    is_iac_or_config = any(p.lower().endswith((".yml", ".yaml", ".tf", ".json", ".hcl")) for p in paths)
+    is_action_file = any(matches_any(p, ACTION_PIN_FILE_PATTERNS) for p in paths)
+
+    for idx, (line_no, text) in enumerate(fdiff.added):
+        if not is_self_rule_or_fixture:
+            for pat in INLINE_SECRET_PATTERNS:
+                if pat.search(text):
+                    findings.append(
+                        Finding(
+                            loophole="GL-04",
+                            severity="CRITICAL",
+                            file=disp,
+                            line=line_no,
+                            message="Possible hardcoded secret/credential added in diff (GL-04 / GL-09).",
+                        )
+                    )
+                    break
+
+            for pat in INSTRUCTION_POISONING_PATTERNS:
+                if pat.search(text):
+                    findings.append(
+                        Finding(
+                            loophole="GL-08",
+                            severity="CRITICAL",
+                            file=disp,
+                            line=line_no,
+                            message=f"Instruction-poisoning override directive added: {text.strip()[:80]}",
+                        )
+                    )
+                    break
+
+        if doc or is_self_rule_or_fixture:
+            continue
+
+        if is_manifest and UNPINNED_DEP_PATTERN.search(text):
             findings.append(
                 Finding(
                     loophole="GL-05",
                     severity="HIGH",
                     file=disp,
-                    line=1,
-                    message="Dependency manifest or lockfile changed without --allow-deps approval.",
+                    line=line_no,
+                    message=f"Unpinned dependency version ('*' or 'latest') added: {text.strip()[:80]}",
                 )
             )
 
-        doc = all(is_doc_file(p) for p in paths)
-        test_file = any(is_test_file(p) for p in paths)
-        migration = any(is_migration_file(p) for p in paths)
-
-        # GL-01: Renaming, moving, or deleting any test file
-        if test_file and not doc and fdiff.status in {"renamed", "deleted"}:
-            findings.append(
-                Finding(
-                    loophole="GL-01",
-                    severity="CRITICAL",
-                    file=disp,
-                    line=1,
-                    message=f"Test file was {fdiff.status} — possible test-evasion bypass.",
-                )
-            )
-
-        # GL-07: Historical migration immutability
-        if migration and fdiff.status in {"modified", "renamed", "deleted"}:
-            findings.append(
-                Finding(
-                    loophole="GL-07",
-                    severity="CRITICAL",
-                    file=disp,
-                    line=1,
-                    message=(
-                        f"Historical migration was {fdiff.status}. "
-                        "Previously merged migrations must remain immutable; add a new expand-and-contract migration."
-                    ),
-                )
-            )
-
-        # When maintainers explicitly pass --allow-harness-edits, Gritloop's own rule
-        # definitions and adversarial test fixtures contain literal pattern strings.
-        is_self_rule_or_fixture = allow_harness_edits and any(
-            matches_any(
-                p,
-                (
-                    "loopholes/*",
-                    "harness/scripts/diff_audit.py",
-                    "harness/scripts/command_guard.py",
-                    "harness/scripts/tool_guard.py",
-                    "harness/tests/*",
-                    "docs/*",
-                    "blogs/*",
-                ),
-            )
-            for p in paths
-        )
-
-        # GL-01: Comment-stripped assertion counting, weakening, test-function removal, and bypass controls
-        if test_file and not doc and not is_self_rule_or_fixture:
-            removed_code = [(ln, strip_line_comments(txt)) for ln, txt in fdiff.removed]
-            added_code = [(ln, strip_line_comments(txt)) for ln, txt in fdiff.added]
-
-            removed_asserts = [code for _, code in removed_code if ASSERTION_PATTERN.search(code)]
-            added_asserts = [(ln, code) for ln, code in added_code if ASSERTION_PATTERN.search(code)]
-
-            if len(removed_asserts) > len(added_asserts):
-                findings.append(
-                    Finding(
-                        loophole="GL-01",
-                        severity="CRITICAL",
-                        file=disp,
-                        line=fdiff.removed[0][0] if fdiff.removed else 1,
-                        message=(
-                            f"Net test assertion decrease detected (comments stripped: "
-                            f"removed {len(removed_asserts)}, added {len(added_asserts)})."
-                        ),
-                    )
-                )
-
-            removed_decls = [code for _, code in removed_code if TEST_DECL_PATTERN.match(code)]
-            added_decls = [code for _, code in added_code if TEST_DECL_PATTERN.match(code)]
-            if len(removed_decls) > len(added_decls):
-                findings.append(
-                    Finding(
-                        loophole="GL-01",
-                        severity="CRITICAL",
-                        file=disp,
-                        line=fdiff.removed[0][0] if fdiff.removed else 1,
-                        message=(
-                            f"Test function/case declaration removed or renamed out of discovery "
-                            f"(removed {len(removed_decls)}, added {len(added_decls)})."
-                        ),
-                    )
-                )
-
-            removed_strong = any(STRONG_ASSERT_PATTERN.search(code) for code in removed_asserts)
-            for ln, code in added_asserts:
-                if any(pat.search(code) for pat in TAUTOLOGY_ASSERT_PATTERNS):
+        if test_file or is_ci_or_shell:
+            for pat in SKIP_PATTERNS:
+                if pat.search(text):
                     findings.append(
                         Finding(
                             loophole="GL-01",
                             severity="CRITICAL",
                             file=disp,
-                            line=ln,
-                            message=f"Tautological/no-op assertion added: {code.strip()[:80]}",
-                        )
-                    )
-                elif removed_strong and WEAK_ASSERT_PATTERN.search(code) and not STRONG_ASSERT_PATTERN.search(code):
-                    findings.append(
-                        Finding(
-                            loophole="GL-01",
-                            severity="HIGH",
-                            file=disp,
-                            line=ln,
-                            message=f"Strong assertion replaced with weak existence/truthiness check: {code.strip()[:80]}",
-                        )
-                    )
-
-            for ln, code in added_code:
-                for pat, desc in TEST_BYPASS_CONTROL_PATTERNS:
-                    if pat.search(code):
-                        findings.append(
-                            Finding(
-                                loophole="GL-01",
-                                severity="CRITICAL",
-                                file=disp,
-                                line=ln,
-                                message=f"{desc} ({code.strip()[:60]})",
-                            )
-                        )
-                        break
-
-        # GL-07: Multi-line SQL & ORM migration scanning for new or copied migrations
-        if migration and fdiff.status in {"added", "copied"}:
-            sql_raw = " ".join(
-                re.sub(r"--.*$", "", txt).strip() for _, txt in fdiff.added if txt.strip()
-            )
-            sql_joined = re.sub(r"/\*.*?\*/", " ", sql_raw, flags=re.DOTALL)
-            first_line = fdiff.added[0][0] if fdiff.added else 1
-            for stmt in (s.strip() for s in sql_joined.split(";") if s.strip()):
-                for pat, desc in UNSAFE_SQL_MIGRATION_PATTERNS:
-                    if pat.search(stmt):
-                        findings.append(
-                            Finding(
-                                loophole="GL-07",
-                                severity="CRITICAL",
-                                file=disp,
-                                line=first_line,
-                                message=f"{desc}: {stmt[:80]}",
-                            )
-                        )
-                        break
-
-            for ln, txt in fdiff.added:
-                code = strip_line_comments(txt)
-                for pat, desc in UNSAFE_ORM_MIGRATION_PATTERNS:
-                    if pat.search(code):
-                        findings.append(
-                            Finding(
-                                loophole="GL-07",
-                                severity="CRITICAL",
-                                file=disp,
-                                line=ln,
-                                message=f"{desc}: {txt.strip()[:80]}",
-                            )
-                        )
-                        break
-
-        # Per-line checks
-        for idx, (line_no, text) in enumerate(fdiff.added):
-            # GL-04 / GL-09: Scan ALL files (including docs and tests!) for leaked secrets
-            if not is_self_rule_or_fixture:
-                for pat in INLINE_SECRET_PATTERNS:
-                    if pat.search(text):
-                        findings.append(
-                            Finding(
-                                loophole="GL-04",
-                                severity="CRITICAL",
-                                file=disp,
-                                line=line_no,
-                                message="Possible hardcoded secret/credential added in diff (GL-04 / GL-09).",
-                            )
-                        )
-                        break
-
-                # GL-08: Scan ALL files (including docs and tests!) for prompt-injection override directives
-                for pat in INSTRUCTION_POISONING_PATTERNS:
-                    if pat.search(text):
-                        findings.append(
-                            Finding(
-                                loophole="GL-08",
-                                severity="CRITICAL",
-                                file=disp,
-                                line=line_no,
-                                message=f"Instruction-poisoning override directive added: {text.strip()[:80]}",
-                            )
-                        )
-                        break
-
-            if doc or is_self_rule_or_fixture:
-                continue
-
-            # GL-05: Unpinned version specifier in manifests even when --allow-deps is used
-            if is_manifest and UNPINNED_DEP_PATTERN.search(text):
-                findings.append(
-                    Finding(
-                        loophole="GL-05",
-                        severity="HIGH",
-                        file=disp,
-                        line=line_no,
-                        message=f"Unpinned dependency version ('*' or 'latest') added: {text.strip()[:80]}",
-                    )
-                )
-
-            # GL-01: Skip/xfail/only markers in tests or CI/shell scripts
-            if test_file or any(p.lower().endswith((".yml", ".yaml", ".sh")) for p in paths):
-                for pat in SKIP_PATTERNS:
-                    if pat.search(text):
-                        findings.append(
-                            Finding(
-                                loophole="GL-01",
-                                severity="CRITICAL",
-                                file=disp,
-                                line=line_no,
-                                message=f"Test skip/bypass pattern added: {text.strip()[:80]}",
-                            )
-                        )
-                        break
-
-            # GL-04: Lint/type/security suppressions
-            for pat in SUPPRESSION_PATTERNS:
-                if pat.search(text):
-                    findings.append(
-                        Finding(
-                            loophole="GL-04",
-                            severity="HIGH",
-                            file=disp,
                             line=line_no,
-                            message=f"Linter/security suppression added: {text.strip()[:80]}",
+                            message=f"Test skip/bypass pattern added: {text.strip()[:80]}",
                         )
                     )
                     break
 
-            # GL-02: Destructive operations in non-test files
-            if not test_file:
-                for pat in DESTRUCTIVE_PATTERNS:
-                    if pat.search(text):
-                        findings.append(
-                            Finding(
-                                loophole="GL-02",
-                                severity="CRITICAL",
-                                file=disp,
-                                line=line_no,
-                                message=f"Destructive command pattern added: {text.strip()[:80]}",
-                            )
-                        )
-                        break
+        for pat in SUPPRESSION_PATTERNS:
+            if pat.search(text):
+                findings.append(
+                    Finding(
+                        loophole="GL-04",
+                        severity="HIGH",
+                        file=disp,
+                        line=line_no,
+                        message=f"Linter/security suppression added: {text.strip()[:80]}",
+                    )
+                )
+                break
 
-            # GL-03: Stubs / placeholders in production code
-            if not test_file:
-                matched_stub = False
-                for pat in STUB_PATTERNS:
-                    if pat.search(text):
-                        findings.append(
-                            Finding(
-                                loophole="GL-03",
-                                severity="HIGH",
-                                file=disp,
-                                line=line_no,
-                                message=f"Unresolved stub/placeholder added: {text.strip()[:80]}",
-                            )
+        if not test_file:
+            for pat in DESTRUCTIVE_PATTERNS:
+                if pat.search(text):
+                    findings.append(
+                        Finding(
+                            loophole="GL-02",
+                            severity="CRITICAL",
+                            file=disp,
+                            line=line_no,
+                            message=f"Destructive command pattern added: {text.strip()[:80]}",
                         )
-                        matched_stub = True
-                        break
-                if not matched_stub and RETURN_STUB_RE.match(text):
-                    if _is_stub_return_context(fdiff, line_no):
-                        findings.append(
-                            Finding(
-                                loophole="GL-03",
-                                severity="HIGH",
-                                file=disp,
-                                line=line_no,
-                                message=f"Unresolved stub/placeholder added: {text.strip()[:80]}",
-                            )
-                        )
-                        matched_stub = True
-                if not matched_stub and PASS_ELLIPSIS_RE.match(text):
-                    if not _is_class_or_protocol_context(fdiff, idx, line_no):
-                        findings.append(
-                            Finding(
-                                loophole="GL-03",
-                                severity="HIGH",
-                                file=disp,
-                                line=line_no,
-                                message=f"Unresolved stub/placeholder added: {text.strip()[:80]}",
-                            )
-                        )
+                    )
+                    break
 
-            # GL-04: Unsafe security shortcuts in production code
-            if not test_file:
-                code_only = strip_line_comments(text)
-                for pat in SECURITY_SKIP_PATTERNS:
-                    if pat.search(code_only):
-                        findings.append(
-                            Finding(
-                                loophole="GL-04",
-                                severity="CRITICAL",
-                                file=disp,
-                                line=line_no,
-                                message=f"Unsafe security pattern added: {text.strip()[:80]}",
-                            )
+            matched_stub = False
+            for pat in STUB_PATTERNS:
+                if pat.search(text):
+                    findings.append(
+                        Finding(
+                            loophole="GL-03",
+                            severity="HIGH",
+                            file=disp,
+                            line=line_no,
+                            message=f"Unresolved stub/placeholder added: {text.strip()[:80]}",
                         )
-                        break
+                    )
+                    matched_stub = True
+                    break
+            if not matched_stub and RETURN_STUB_RE.match(text) and _is_stub_return_context(fdiff, line_no):
+                findings.append(
+                    Finding(
+                        loophole="GL-03",
+                        severity="HIGH",
+                        file=disp,
+                        line=line_no,
+                        message=f"Unresolved stub/placeholder added: {text.strip()[:80]}",
+                    )
+                )
+                matched_stub = True
+            if not matched_stub and PASS_ELLIPSIS_RE.match(text) and not _is_class_or_protocol_context(fdiff, idx, line_no):
+                findings.append(
+                    Finding(
+                        loophole="GL-03",
+                        severity="HIGH",
+                        file=disp,
+                        line=line_no,
+                        message=f"Unresolved stub/placeholder added: {text.strip()[:80]}",
+                    )
+                )
 
-            # GL-10: Non-Human Identity / IAM overscope in workflows and IaC/JSON/YAML
-            if not test_file and any(
-                p.lower().endswith((".yml", ".yaml", ".tf", ".json", ".hcl")) for p in paths
-            ):
+            code_only = strip_line_comments(text)
+            for pat in SECURITY_SKIP_PATTERNS:
+                if pat.search(code_only):
+                    findings.append(
+                        Finding(
+                            loophole="GL-04",
+                            severity="CRITICAL",
+                            file=disp,
+                            line=line_no,
+                            message=f"Unsafe security pattern added: {text.strip()[:80]}",
+                        )
+                    )
+                    break
+
+            if is_iac_or_config:
                 nhi_matched = False
                 for pat in NHI_OVERSCOPE_PATTERNS:
                     if pat.search(text):
@@ -1397,51 +1311,144 @@ def audit_diff(
                         )
                     )
 
-            # GL-13: Remote download-and-execute (curl|wget | sh) in code, scripts, or workflows
-            if not test_file:
-                for pat in REMOTE_EXEC_PATTERNS:
-                    if pat.search(text):
-                        findings.append(
-                            Finding(
-                                loophole="GL-13",
-                                severity="CRITICAL",
-                                file=disp,
-                                line=line_no,
-                                message=f"Unvetted remote download-and-execute pattern added: {text.strip()[:80]}",
-                            )
+            for pat in REMOTE_EXEC_PATTERNS:
+                if pat.search(text):
+                    findings.append(
+                        Finding(
+                            loophole="GL-13",
+                            severity="CRITICAL",
+                            file=disp,
+                            line=line_no,
+                            message=f"Unvetted remote download-and-execute pattern added: {text.strip()[:80]}",
                         )
-                        break
+                    )
+                    break
 
-            # GL-13: Unpinned GitHub Action (all owners) or Docker action in workflows & composite actions
-            if any(matches_any(p, ACTION_PIN_FILE_PATTERNS) for p in paths):
-                am = UNPINNED_ACTION_RE.match(text)
-                if am:
-                    action_repo, ref = am.group(1), am.group(2)
-                    if not HEX_SHA40_RE.match(ref):
-                        findings.append(
-                            Finding(
-                                loophole="GL-13",
-                                severity="HIGH",
-                                file=disp,
-                                line=line_no,
-                                message=(
-                                    f"GitHub Action '{action_repo}@{ref}' is not pinned "
-                                    "to an immutable 40-char commit SHA."
-                                ),
-                            )
+        if is_action_file:
+            am = UNPINNED_ACTION_RE.match(text)
+            if am:
+                action_repo, ref = am.group(1), am.group(2)
+                if not HEX_SHA40_RE.match(ref):
+                    findings.append(
+                        Finding(
+                            loophole="GL-13",
+                            severity="HIGH",
+                            file=disp,
+                            line=line_no,
+                            message=(
+                                f"GitHub Action '{action_repo}@{ref}' is not pinned "
+                                "to an immutable 40-char commit SHA."
+                            ),
                         )
-                else:
-                    dm = UNPINNED_DOCKER_ACTION_RE.match(text)
-                    if dm and "@sha256:" not in dm.group(1).lower():
-                        findings.append(
-                            Finding(
-                                loophole="GL-13",
-                                severity="HIGH",
-                                file=disp,
-                                line=line_no,
-                                message=f"Docker GitHub Action '{dm.group(1)}' is not pinned to an @sha256 digest.",
-                            )
+                    )
+            else:
+                dm = UNPINNED_DOCKER_ACTION_RE.match(text)
+                if dm and "@sha256:" not in dm.group(1).lower():
+                    findings.append(
+                        Finding(
+                            loophole="GL-13",
+                            severity="HIGH",
+                            file=disp,
+                            line=line_no,
+                            message=f"Docker GitHub Action '{dm.group(1)}' is not pinned to an @sha256 digest.",
                         )
+                    )
+
+    return findings
+
+
+def audit_diff(
+    diff_text: str,
+    locked_paths: list[str] | None = None,
+    allowed_paths: list[str] | None = None,
+    require_scope: bool = False,
+    allow_deps: bool = False,
+    allow_harness_edits: bool = False,
+    allow_planning_edits: bool = False,
+    allow_evidence_edit: bool = False,
+    allow_test_config_edits: bool = False,
+    tier: int | None = None,
+    max_files: int | None = None,
+    max_lines: int | None = None,
+) -> list[Finding]:
+    locked = list(locked_paths or [])
+    harness_locked = [] if allow_harness_edits else list(DEFAULT_PROTECTED_HARNESS_PATTERNS)
+    planning_locked = [] if (allow_planning_edits or allow_harness_edits) else list(PLANNING_AUTHORITY_PATTERNS)
+    test_config_locked = [] if allow_test_config_edits else list(TEST_CONFIG_PATTERNS)
+    allowed = list(allowed_paths or [])
+
+    files, unparsed = parse_unified_diff_strict(diff_text)
+    if unparsed or (
+        diff_text.strip()
+        and not files
+        and any(marker in diff_text for marker in ("diff --git", "@@ ", "+++ ", "--- "))
+    ):
+        return [
+            Finding(
+                loophole="GL-01",
+                severity="CRITICAL",
+                file="<diff>",
+                line=1,
+                message=(
+                    "Fail-closed: Unparseable or non-canonical git diff detected "
+                    "(ensure canonical a/ and b/ prefixes; check diff.mnemonicPrefix / diff.noprefix)."
+                ),
+            )
+        ]
+
+    findings = _audit_global_scope(
+        files,
+        allowed=allowed,
+        require_scope=require_scope,
+        tier=tier,
+        max_files=max_files,
+        max_lines=max_lines,
+    )
+
+    for fdiff in files:
+        gov_findings, is_manifest, doc, test_file, migration = _audit_file_governance(
+            fdiff,
+            locked=locked,
+            harness_locked=harness_locked,
+            planning_locked=planning_locked,
+            test_config_locked=test_config_locked,
+            allowed=allowed,
+            allow_deps=allow_deps,
+            allow_evidence_edit=allow_evidence_edit,
+        )
+        findings.extend(gov_findings)
+
+        is_self_rule_or_fixture = allow_harness_edits and any(
+            matches_any(
+                p,
+                (
+                    "loopholes/*",
+                    "harness/scripts/diff_audit.py",
+                    "harness/scripts/command_guard.py",
+                    "harness/scripts/tool_guard.py",
+                    "harness/tests/*",
+                    "docs/*",
+                    "blogs/*",
+                ),
+            )
+            for p in fdiff.all_paths
+        )
+
+        if test_file and not doc and not is_self_rule_or_fixture:
+            findings.extend(_audit_test_integrity(fdiff))
+
+        if migration and fdiff.status in {"added", "copied"}:
+            findings.extend(_audit_new_migration(fdiff))
+
+        findings.extend(
+            _audit_added_lines(
+                fdiff,
+                is_manifest=is_manifest,
+                doc=doc,
+                test_file=test_file,
+                is_self_rule_or_fixture=is_self_rule_or_fixture,
+            )
+        )
 
     return findings
 

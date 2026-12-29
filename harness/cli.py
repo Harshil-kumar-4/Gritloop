@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import sys
 
+from harness import GRITLOOP_VERSION
 from harness.scripts import (
     check_evidence,
     ci_attest,
@@ -24,8 +25,6 @@ from harness.scripts import (
     gritloop_init,
     tool_guard,
 )
-
-GRITLOOP_VERSION = "0.6.0"
 
 USAGE = """usage: gritloop <command> [args...]
 

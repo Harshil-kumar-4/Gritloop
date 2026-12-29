@@ -1211,14 +1211,28 @@ class TestBootstrapUpgradeCliAndSandbox(unittest.TestCase):
             srv.server_close()
 
     def test_unified_cli_version_and_cmd_guard(self) -> None:
+        import harness
+
+        self.assertEqual(harness.GRITLOOP_VERSION, cli.GRITLOOP_VERSION)
+        self.assertEqual(harness.GRITLOOP_VERSION, gritloop_init.GRITLOOP_VERSION)
+        self.assertEqual(harness.GRITLOOP_VERSION, ci_attest.GRITLOOP_VERSION)
+
         buf = io.StringIO()
         with redirect_stdout(buf):
             self.assertEqual(cli.main(["version"]), 0)
-        self.assertIn("0.6.0", buf.getvalue())
+        self.assertIn(harness.GRITLOOP_VERSION, buf.getvalue())
 
         with redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(["cmd-guard", "--cmd", "git status"]), 0)
             self.assertEqual(cli.main(["cmd-guard", "--cmd", "/bin/rm -rf /"]), 2)
+
+        # Churn budget flags (--max-files / --max-lines) verified directly
+        two_file_diff = (
+            "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,1 +1,4 @@\n+a=1\n+b=2\n+c=3\n"
+            "diff --git a/src/b.py b/src/b.py\n--- a/src/b.py\n+++ b/src/b.py\n@@ -1,1 +1,4 @@\n+d=4\n+e=5\n+f=6\n"
+        )
+        self.assertTrue(any(f.loophole == "GL-06" for f in diff_audit.audit_diff(two_file_diff, max_files=1)))
+        self.assertTrue(any(f.loophole == "GL-06" for f in diff_audit.audit_diff(two_file_diff, max_lines=5)))
 
 
 if __name__ == "__main__":

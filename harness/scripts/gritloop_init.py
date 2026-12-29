@@ -22,7 +22,10 @@ from pathlib import Path
 from typing import Any
 
 GRITLOOP_ROOT = Path(__file__).resolve().parents[2]
-GRITLOOP_VERSION = "0.6.0"
+try:
+    from harness import GRITLOOP_VERSION
+except ImportError:
+    GRITLOOP_VERSION = "0.6.0"
 
 MANAGED_UPGRADE_FILES: tuple[tuple[str, str], ...] = (
     ("CORE_INVARIANTS.md", "CORE_INVARIANTS.md"),
@@ -105,11 +108,8 @@ def bootstrap_repo(
         ("templates/EVIDENCE.md", f"{spec_prefix}EVIDENCE.md"),
     ]
 
-    try:
-        _resolve_source_file(".github/PULL_REQUEST_TEMPLATE.md", source_root)
+    if any((root / ".github/PULL_REQUEST_TEMPLATE.md").is_file() for root in _candidate_source_roots(source_root)):
         file_map.append((".github/PULL_REQUEST_TEMPLATE.md", ".github/PULL_REQUEST_TEMPLATE.md"))
-    except FileNotFoundError:
-        pass
 
     for org_file in sorted(_resolve_source_dir("org-rules-template", source_root).glob("*.md")):
         file_map.append((f"org-rules-template/{org_file.name}", f"org-rules/{org_file.name}"))
