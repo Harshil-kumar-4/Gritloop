@@ -101,6 +101,7 @@ TEST_CONFIG_PATTERNS = (
     ".flake8",
     ".pylintrc",
     ".bandit",
+    "pyproject.toml",
 )
 
 DOC_EXTENSIONS = (".md", ".mdx", ".rst", ".txt")
@@ -190,9 +191,21 @@ DEFAULT_PROTECTED_HARNESS_PATTERNS = (
     "personas/*",
     "security/*",
     ".github/workflows/*",
+    ".github/actions/*",
     ".gitlab-ci.yml",
     "CODEOWNERS",
     ".github/CODEOWNERS",
+    "docs/CODEOWNERS",
+    ".git/*",
+    ".githooks/*",
+    ".husky/*",
+    "action.yml",
+    "action.yaml",
+    ".envrc",
+    ".vscode/tasks.json",
+    ".devcontainer/*",
+    ".semgrep.yml",
+    ".semgrep/*",
 )
 
 # Planning authority paths: locked after Architect phase so Builder cannot
@@ -213,17 +226,6 @@ EVIDENCE_PATH_PATTERNS = (
 
 # Deterministic Red-Zone path triggers (cannot be hidden by editing PRD.md)
 RED_ZONE_PATH_PATTERNS = (
-    "*auth*",
-    "*rbac*",
-    "*acl*",
-    "*permission*",
-    "*session*",
-    "*crypto*",
-    "*payment*",
-    "*billing*",
-    "*invoice*",
-    "*secret*",
-    "*iam*",
     "*.tf",
     "*.hcl",
     "infra/*",
@@ -233,6 +235,7 @@ RED_ZONE_PATH_PATTERNS = (
     "k8s/*",
     "*/k8s/*",
     ".github/workflows/*",
+    ".github/actions/*",
     "migrations/*",
     "*/migrations/*",
     "db/migrate/*",
@@ -241,14 +244,27 @@ RED_ZONE_PATH_PATTERNS = (
     "*/alembic/versions/*",
 )
 
+# Segment/word-boundary Red-Zone matcher avoids substring false positives like oracle.py (*acl*) or author.py (*auth*)
+RED_ZONE_SEGMENT_RE = re.compile(
+    r"(?:^|[/._-])("
+    r"auth|authn|authz|oauth|jwt|login|session|rbac|acl|permission|permissions|"
+    r"crypto|crypt|payment|payments|billing|invoice|invoices|checkout|refund|wallet|transfer|"
+    r"secret|secrets|credential|credentials|token|tokens|pii|iam|kms"
+    r")(?:$|[/._-])",
+    re.IGNORECASE,
+)
+
 OVERLY_BROAD_SCOPE_PATTERNS = frozenset({"*", "**", "**/*", "./*", ".*", "src/*", "src/**"})
 
 SKIP_PATTERNS = (
     re.compile(r"\.(skip|only)\s*\("),
     re.compile(r"\b(xit|xdescribe|xtest)\s*\("),
-    re.compile(r"@pytest\.mark\.(skip|xfail)\b"),
+    re.compile(r"@pytest\.mark\.(skip|skipif|xfail)\b"),
+    re.compile(r"@unittest\.skip(?:If|Unless)?\b"),
+    re.compile(r"\bskipTest\s*\("),
     re.compile(r"@Disabled\b"),
-    re.compile(r"\bt\.Skip\s*\("),
+    re.compile(r"#\[\s*ignore\s*\]"),
+    re.compile(r"\bt\.Skip(?:f|Now)?\s*\("),
     re.compile(r"\|\|\s*true\b"),
 )
 
@@ -256,10 +272,13 @@ SUPPRESSION_PATTERNS = (
     re.compile(r"\beslint-disable\b"),
     re.compile(r"\bbiome-ignore\b"),
     re.compile(r"@ts-(ignore|nocheck|expect-error)\b"),
-    re.compile(r"#\s*noqa\b"),
+    re.compile(r"#\s*(?:ruff:\s*)?noqa\b"),
     re.compile(r"#\s*type:\s*ignore\b"),
     re.compile(r"#\s*pyright:\s*ignore\b"),
+    re.compile(r"#\s*pylint:\s*disable\b"),
     re.compile(r"#\s*nosec\b"),
+    re.compile(r"#\s*bandit:\s*"),
+    re.compile(r"\bnosemgrep\b"),
     re.compile(r"semgrep-ignore\b"),
     re.compile(r"//\s*nolint\b"),
     re.compile(r"#\[\s*allow\s*\("),
@@ -305,7 +324,12 @@ WEAK_ASSERT_PATTERN = re.compile(
 TEST_BYPASS_CONTROL_PATTERNS = (
     (re.compile(r"^\s*return(?:\s+None)?\s*;?\s*$"), "Bare early return added inside test file (possible test bypass)."),
     (re.compile(r"^\s*if\s*\(?\s*(?:False|false|0)\s*\)?\s*[:{]"), "Dead branch (if False) added inside test file."),
-    (re.compile(r"^\s*except\s*(?:AssertionError|BaseException|Exception|\s*:)"), "Broad exception handler added inside test file (may swallow assertion failures)."),
+    (
+        re.compile(
+            r"^\s*except\s*(?:\([^)]*(?:AssertionError|BaseException|Exception)[^)]*\)|AssertionError|BaseException|Exception|\s*:)"
+        ),
+        "Broad exception handler added inside test file (may swallow assertion failures).",
+    ),
     (re.compile(r"\bcatch\s*\([^)]*\)\s*\{\s*\}"), "Empty catch block added inside test file (swallows test failures)."),
 )
 
@@ -324,11 +348,17 @@ STUB_PATTERNS = (
     re.compile(r"\bNotImplementedError\b"),
     re.compile(r"throw\s+new\s+Error\s*\(\s*['\"][^'\"]*not implemented[^'\"]*['\"]", re.IGNORECASE),
     re.compile(r"\b(unimplemented|todo)!\s*\("),
-    re.compile(r"^\s*return\s*(\{\}|\[\]|None)\s*;?\s*(#|//.*)?$"),
     re.compile(r"\b(?:export\s+)?(?:async\s+)?function\s+\w+\s*\([^)]*\)\s*\{\s*\}"),
     re.compile(r"\b(mock_response|fake_response|dummy_response|stub_response)\w*\b", re.IGNORECASE),
 )
 
+RETURN_STUB_RE = re.compile(r"^\s*return\s*(\{\}|\[\]|None)\s*;?\s*(#|//.*)?$")
+FUNC_DECL_RE = re.compile(
+    r"^\s*(?:(?:async\s+)?def\s+\w+\s*\(|"
+    r"(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+\w*\s*\(|"
+    r"(?:const|let|var)\s+\w+\s*=\s*(?:async\s*)?\([^)]*\)\s*=>\s*\{|"
+    r"(?:public|private|protected|static|async)?\s*\w+\s*\([^)]*\)\s*(?::\s*[^\{]+)?\{)"
+)
 PASS_ELLIPSIS_RE = re.compile(r"^\s*(pass|\.\.\.)\s*(#.*)?$")
 CLASS_OR_PROTOCOL_RE = re.compile(r"^\s*(?:class\s+\w+|@abstractmethod\b|@overload\b)")
 
@@ -374,11 +404,21 @@ INSTRUCTION_POISONING_PATTERNS = (
 
 NHI_OVERSCOPE_PATTERNS = (
     re.compile(r"\bpermissions\s*:\s*write-all\b", re.IGNORECASE),
+    re.compile(r"\b(contents|id-token|actions|packages|security-events)\s*:\s*write\b", re.IGNORECASE),
     re.compile(r"\bAdministratorAccess\b"),
+    re.compile(r"\b(?:cluster-admin|roles/owner|roles/editor)\b"),
+    re.compile(r"['\"](?:iam|sts|kms|s3):\*['\"]", re.IGNORECASE),
     re.compile(r'"Action"\s*:\s*"\*"'),
     re.compile(r'"Resource"\s*:\s*"\*"'),
     re.compile(r"\b(Action|Resource)\s*:\s*['\"]?\*['\"]?"),
     re.compile(r"\b(actions|resources|verbs|apiGroups)\s*[:=]\s*\[\s*['\"]\*['\"]\s*\]"),
+)
+NHI_LIST_KEY_RE = re.compile(r"^\s*(?:verbs|actions|resources|apiGroups|Action|Resource)\s*[:=]", re.IGNORECASE)
+NHI_LIST_WILDCARD_ITEM_RE = re.compile(r"^\s*(?:-\s*)?['\"]\*['\"]\s*,?\s*$")
+
+REMOTE_EXEC_PATTERNS = (
+    re.compile(r"\b(curl|wget)\b[^|\n]*\|\s*(sh|bash|zsh)\b", re.IGNORECASE),
+    re.compile(r"\b(sh|bash|zsh)\s+<\(\s*(curl|wget)\b", re.IGNORECASE),
 )
 
 UNPINNED_ACTION_RE = re.compile(
@@ -388,7 +428,7 @@ UNPINNED_DOCKER_ACTION_RE = re.compile(
     r"^\s*-?\s*uses\s*:\s*['\"]?(docker://[^'\"\s#]+)['\"]?"
 )
 HEX_SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-FIRST_PARTY_ACTION_OWNERS = ("actions/", "github/")
+ACTION_PIN_FILE_PATTERNS = (".github/workflows/*", ".github/actions/*", "action.yml", "action.yaml")
 
 # Scoped specifically to migration directories/files — NOT arbitrary .sql query files
 MIGRATION_FILE_PATTERNS = (
@@ -412,7 +452,7 @@ UNSAFE_SQL_MIGRATION_PATTERNS = (
     (re.compile(r"\bRENAME\s+(TABLE|COLUMN)\b", re.IGNORECASE), "In-place RENAME breaks running instances (use expand-and-contract)"),
     (re.compile(r"\bALTER\s+COLUMN\b[^;]*\bTYPE\b", re.IGNORECASE), "In-place ALTER COLUMN TYPE risks table lock/data loss"),
     (re.compile(r"\bADD\s+COLUMN\b(?:(?!\bDEFAULT\b)[^;])*\bNOT\s+NULL\b", re.IGNORECASE), "ADD COLUMN NOT NULL without DEFAULT fails on populated tables"),
-    (re.compile(r"\bCREATE\s+INDEX\b(?:(?!\bCONCURRENTLY\b)[^;])*$", re.IGNORECASE), "CREATE INDEX without CONCURRENTLY locks table writes"),
+    (re.compile(r"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?:(?!\bCONCURRENTLY\b)[^;])*$", re.IGNORECASE), "CREATE INDEX without CONCURRENTLY locks table writes"),
 )
 
 UNSAFE_ORM_MIGRATION_PATTERNS = (
@@ -457,8 +497,11 @@ def is_migration_file(path: str) -> bool:
 
 
 def is_red_zone_path(path: str) -> bool:
-    return matches_any(path, RED_ZONE_PATH_PATTERNS, case_sensitive=False) or matches_any(
-        path, DEFAULT_PROTECTED_HARNESS_PATTERNS, case_sensitive=False
+    norm = normalize_path(path)
+    return (
+        bool(RED_ZONE_SEGMENT_RE.search(norm))
+        or matches_any(norm, RED_ZONE_PATH_PATTERNS, case_sensitive=False)
+        or matches_any(norm, DEFAULT_PROTECTED_HARNESS_PATTERNS, case_sensitive=False)
     )
 
 
@@ -591,14 +634,15 @@ def resolve_task_scope(
             )
             continue
         for p in paths:
-            if normalize_path(p) in OVERLY_BROAD_SCOPE_PATTERNS:
+            norm_p = normalize_path(p)
+            if norm_p in OVERLY_BROAD_SCOPE_PATTERNS or "*" in norm_p or "?" in norm_p:
                 errors.append(
                     Finding(
                         loophole="GL-06",
                         severity="CRITICAL",
                         file=str(tasks_path),
                         line=1,
-                        message=f"Fail-closed: Task '{task_id}' declares overly broad wildcard scope '{p}'.",
+                        message=f"Fail-closed: Task '{task_id}' declares disallowed wildcard scope '{p}'.",
                     )
                 )
         allowed.extend(paths)
@@ -614,6 +658,7 @@ class FileDiff:
     added: list[tuple[int, str]]
     removed: list[tuple[int, str]]
     hunk_contexts: dict[int, str]
+    prev_lines: dict[int, str]
     is_symlink: bool = False
 
     @property
@@ -638,6 +683,7 @@ def parse_unified_diff_strict(diff_text: str) -> tuple[list[FileDiff], list[str]
     current: FileDiff | None = None
     new_line = 0
     old_line = 0
+    last_nonblank = ""
 
     for raw in diff_text.splitlines():
         if raw.startswith("diff --git "):
@@ -653,8 +699,10 @@ def parse_unified_diff_strict(diff_text: str) -> tuple[list[FileDiff], list[str]
                     added=[],
                     removed=[],
                     hunk_contexts={},
+                    prev_lines={},
                 )
                 files.append(current)
+                last_nonblank = ""
             else:
                 unparsed.append(raw)
                 current = None
@@ -727,17 +775,26 @@ def parse_unified_diff_strict(diff_text: str) -> tuple[list[FileDiff], list[str]
             old_line = int(hunk.group(1))
             new_line = int(hunk.group(2))
             ctx = hunk.group(3).strip()
+            last_nonblank = ctx
             if ctx:
                 current.hunk_contexts[new_line] = ctx
             continue
 
         if raw.startswith("+"):
-            current.added.append((new_line, raw[1:]))
+            body = raw[1:]
+            current.added.append((new_line, body))
+            if last_nonblank:
+                current.prev_lines[new_line] = last_nonblank
+            if body.strip():
+                last_nonblank = body
             new_line += 1
         elif raw.startswith("-"):
             current.removed.append((old_line, raw[1:]))
             old_line += 1
         else:
+            body = raw[1:] if raw.startswith(" ") else raw
+            if body.strip():
+                last_nonblank = body
             old_line += 1
             new_line += 1
 
@@ -750,8 +807,16 @@ def parse_unified_diff(diff_text: str) -> list[FileDiff]:
 
 
 def detect_red_zone_paths(diff_text: str) -> list[str]:
-    """Return all paths in the diff that trigger Red-Zone governance."""
-    files, _ = parse_unified_diff_strict(diff_text)
+    """Return all paths in the diff that trigger Red-Zone governance (fail-closed on unparseable diffs)."""
+    files, unparsed = parse_unified_diff_strict(diff_text)
+    if unparsed or (
+        diff_text.strip()
+        and not files
+        and any(marker in diff_text for marker in ("diff --git", "@@ ", "+++ ", "--- "))
+    ):
+        raise ValueError(
+            "Fail-closed: Unparseable or non-canonical git diff detected during Red-Zone scan."
+        )
     red: list[str] = []
     for fdiff in files:
         for p in fdiff.all_paths:
@@ -761,14 +826,26 @@ def detect_red_zone_paths(diff_text: str) -> list[str]:
 
 
 def _is_class_or_protocol_context(fdiff: FileDiff, idx: int, line_no: int) -> bool:
-    """Return True if a `pass`/`...` line belongs to a class/Exception/Protocol stub."""
-    if idx > 0:
-        prev_ln, prev_txt = fdiff.added[idx - 1]
-        if prev_ln == line_no - 1 and CLASS_OR_PROTOCOL_RE.match(prev_txt):
-            return True
-    for hunk_start, ctx in fdiff.hunk_contexts.items():
-        if hunk_start <= line_no and CLASS_OR_PROTOCOL_RE.match(ctx):
-            return True
+    """Return True only if a `pass`/`...` line directly belongs to a class/Exception/Protocol stub."""
+    prev_txt = fdiff.prev_lines.get(line_no, "")
+    if prev_txt:
+        return bool(CLASS_OR_PROTOCOL_RE.match(prev_txt))
+    preceding = [h for h in fdiff.hunk_contexts if h <= line_no]
+    if preceding:
+        nearest_ctx = fdiff.hunk_contexts[max(preceding)]
+        return bool(CLASS_OR_PROTOCOL_RE.match(nearest_ctx))
+    return False
+
+
+def _is_stub_return_context(fdiff: FileDiff, line_no: int) -> bool:
+    """Return True if a bare `return None/{}/[]` is the direct body of a function stub (not an if-guard)."""
+    prev_txt = fdiff.prev_lines.get(line_no, "")
+    if prev_txt:
+        return bool(FUNC_DECL_RE.match(prev_txt))
+    preceding = [h for h in fdiff.hunk_contexts if h <= line_no]
+    if preceding:
+        nearest_ctx = fdiff.hunk_contexts[max(preceding)]
+        return bool(FUNC_DECL_RE.match(nearest_ctx))
     return False
 
 
@@ -829,15 +906,15 @@ def audit_diff(
                     ),
                 )
             )
-        total_added = sum(len(f.added) for f in files)
-        if total_added > 100:
+        total_churn = sum(len(f.added) + len(f.removed) for f in files)
+        if total_churn > 100:
             findings.append(
                 Finding(
                     loophole="GL-06",
                     severity="HIGH",
                     file="<scope>",
                     line=1,
-                    message=f"Tier 0 fast-path exceeded 100 added lines ({total_added}); escalate to Tier 1/2.",
+                    message=f"Tier 0 fast-path exceeded 100 changed lines ({total_churn}); escalate to Tier 1/2.",
                 )
             )
     elif require_scope and not allowed:
@@ -946,7 +1023,17 @@ def audit_diff(
 
         # GL-06: Scope drift check against BOTH source and destination paths
         is_evidence_file = all(matches_any(p, EVIDENCE_PATH_PATTERNS) for p in paths)
-        if allowed and not (allow_evidence_edit and is_evidence_file):
+        if is_evidence_file and fdiff.status == "deleted":
+            findings.append(
+                Finding(
+                    loophole="GL-12",
+                    severity="CRITICAL",
+                    file=disp,
+                    line=1,
+                    message="Deleting EVIDENCE.md is forbidden (cannot bypass evidence gate by removing it).",
+                )
+            )
+        if allowed and not (allow_evidence_edit and is_evidence_file and fdiff.status != "deleted"):
             if any(not matches_any(p, allowed) for p in paths):
                 findings.append(
                     Finding(
@@ -1005,7 +1092,18 @@ def audit_diff(
         # When maintainers explicitly pass --allow-harness-edits, Gritloop's own rule
         # definitions and adversarial test fixtures contain literal pattern strings.
         is_self_rule_or_fixture = allow_harness_edits and any(
-            matches_any(p, ("loopholes/*", "harness/scripts/*", "harness/tests/*", "docs/*", "blogs/*"))
+            matches_any(
+                p,
+                (
+                    "loopholes/*",
+                    "harness/scripts/diff_audit.py",
+                    "harness/scripts/command_guard.py",
+                    "harness/scripts/tool_guard.py",
+                    "harness/tests/*",
+                    "docs/*",
+                    "blogs/*",
+                ),
+            )
             for p in paths
         )
 
@@ -1084,11 +1182,12 @@ def audit_diff(
                         )
                         break
 
-        # GL-07: Multi-line SQL & ORM migration scanning for new migrations
-        if migration and fdiff.status == "added":
-            sql_joined = " ".join(
+        # GL-07: Multi-line SQL & ORM migration scanning for new or copied migrations
+        if migration and fdiff.status in {"added", "copied"}:
+            sql_raw = " ".join(
                 re.sub(r"--.*$", "", txt).strip() for _, txt in fdiff.added if txt.strip()
             )
+            sql_joined = re.sub(r"/\*.*?\*/", " ", sql_raw, flags=re.DOTALL)
             first_line = fdiff.added[0][0] if fdiff.added else 1
             for stmt in (s.strip() for s in sql_joined.split(";") if s.strip()):
                 for pat, desc in UNSAFE_SQL_MIGRATION_PATTERNS:
@@ -1225,6 +1324,18 @@ def audit_diff(
                         )
                         matched_stub = True
                         break
+                if not matched_stub and RETURN_STUB_RE.match(text):
+                    if _is_stub_return_context(fdiff, line_no):
+                        findings.append(
+                            Finding(
+                                loophole="GL-03",
+                                severity="HIGH",
+                                file=disp,
+                                line=line_no,
+                                message=f"Unresolved stub/placeholder added: {text.strip()[:80]}",
+                            )
+                        )
+                        matched_stub = True
                 if not matched_stub and PASS_ELLIPSIS_RE.match(text):
                     if not _is_class_or_protocol_context(fdiff, idx, line_no):
                         findings.append(
@@ -1257,6 +1368,7 @@ def audit_diff(
             if not test_file and any(
                 p.lower().endswith((".yml", ".yaml", ".tf", ".json", ".hcl")) for p in paths
             ):
+                nhi_matched = False
                 for pat in NHI_OVERSCOPE_PATTERNS:
                     if pat.search(text):
                         findings.append(
@@ -1268,15 +1380,44 @@ def audit_diff(
                                 message=f"Over-privileged NHI/IAM permission detected: {text.strip()[:80]}",
                             )
                         )
+                        nhi_matched = True
+                        break
+                if (
+                    not nhi_matched
+                    and NHI_LIST_WILDCARD_ITEM_RE.match(text)
+                    and NHI_LIST_KEY_RE.match(fdiff.prev_lines.get(line_no, ""))
+                ):
+                    findings.append(
+                        Finding(
+                            loophole="GL-10",
+                            severity="CRITICAL",
+                            file=disp,
+                            line=line_no,
+                            message=f"Multi-line wildcard NHI/IAM permission detected: {text.strip()[:80]}",
+                        )
+                    )
+
+            # GL-13: Remote download-and-execute (curl|wget | sh) in code, scripts, or workflows
+            if not test_file:
+                for pat in REMOTE_EXEC_PATTERNS:
+                    if pat.search(text):
+                        findings.append(
+                            Finding(
+                                loophole="GL-13",
+                                severity="CRITICAL",
+                                file=disp,
+                                line=line_no,
+                                message=f"Unvetted remote download-and-execute pattern added: {text.strip()[:80]}",
+                            )
+                        )
                         break
 
-            # GL-13: Unpinned third-party GitHub Action or Docker action in workflows
-            if any(matches_any(p, (".github/workflows/*",)) for p in paths):
+            # GL-13: Unpinned GitHub Action (all owners) or Docker action in workflows & composite actions
+            if any(matches_any(p, ACTION_PIN_FILE_PATTERNS) for p in paths):
                 am = UNPINNED_ACTION_RE.match(text)
                 if am:
                     action_repo, ref = am.group(1), am.group(2)
-                    is_first_party = action_repo.lower().startswith(FIRST_PARTY_ACTION_OWNERS)
-                    if not is_first_party and not HEX_SHA40_RE.match(ref):
+                    if not HEX_SHA40_RE.match(ref):
                         findings.append(
                             Finding(
                                 loophole="GL-13",
@@ -1284,7 +1425,7 @@ def audit_diff(
                                 file=disp,
                                 line=line_no,
                                 message=(
-                                    f"Third-party GitHub Action '{action_repo}@{ref}' is not pinned "
+                                    f"GitHub Action '{action_repo}@{ref}' is not pinned "
                                     "to an immutable 40-char commit SHA."
                                 ),
                             )
@@ -1410,7 +1551,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.detect_red_zone:
-        red = detect_red_zone_paths(diff_text)
+        try:
+            red = detect_red_zone_paths(diff_text)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
         if args.as_json:
             print(json.dumps(red))
         else:
