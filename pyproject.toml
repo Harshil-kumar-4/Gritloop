@@ -24,3 +24,21 @@ gritloop = "harness.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["harness*"]
+
+[tool.setuptools.package-data]
+harness = [
+  "agent-configs/*",
+  "ci/*.yml",
+  "hooks/*.sh",
+  "sandbox/Dockerfile",
+  "sandbox/docker-compose.yml",
+  "sandbox/devcontainer.json",
+  "sandbox/README.md",
+]
+
+[tool.setuptools.data-files]
+"share/gritloop" = ["CORE_INVARIANTS.md", "SECURITY.md"]
+"share/gritloop/.github" = [".github/PULL_REQUEST_TEMPLATE.md"]
+"share/gritloop/templates" = ["templates/*.md"]
+"share/gritloop/org-rules-template" = ["org-rules-template/*.md"]
+"share/gritloop/personas" = ["personas/*.md"]

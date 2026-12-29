@@ -54,6 +54,9 @@ jobs:
           python3 harness/scripts/tool_guard.py --help > /dev/null
           python3 harness/scripts/ci_attest.py --help > /dev/null
           python3 harness/scripts/gritloop_init.py --help > /dev/null
+          python3 -m venv /tmp/gritloop-wheel-venv
+          /tmp/gritloop-wheel-venv/bin/pip install --no-deps .
+          (cd /tmp && /tmp/gritloop-wheel-venv/bin/gritloop init --target /tmp/gritloop-wheel-target --layout changes --with-sandbox && /tmp/gritloop-wheel-venv/bin/gritloop upgrade --target /tmp/gritloop-wheel-target)
           python3 harness/scripts/command_guard.py --cmd "git status"
           for bad in "cat .env" "cat ~/.aws/credentials" "git push origin +main" "kubectl delete pod app-0"; do
             set +e

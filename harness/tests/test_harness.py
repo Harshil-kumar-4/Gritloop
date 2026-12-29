@@ -1060,6 +1060,106 @@ class TestBootstrapUpgradeCliAndSandbox(unittest.TestCase):
             self.assertTrue((target2 / ".gritloop/changes/CHG-042/PRD.md").exists())
             self.assertTrue((target2 / ".gritloop/changes/CHG-042/TASKS.md").exists())
 
+            # Simulated wheel install layout (harness/ in site-packages, assets in sys.prefix/share/gritloop)
+            import shutil as _shutil
+            from unittest import mock
+
+            fake_prefix = Path(tmp) / "fake_venv"
+            share_root = fake_prefix / "share" / "gritloop"
+            site_root = Path(tmp) / "fake_site"
+            _shutil.copytree(REPO_ROOT / "harness", site_root / "harness")
+            share_root.mkdir(parents=True)
+            for fname in ("CORE_INVARIANTS.md", "SECURITY.md"):
+                _shutil.copy2(REPO_ROOT / fname, share_root / fname)
+            (share_root / ".github").mkdir()
+            _shutil.copy2(REPO_ROOT / ".github/PULL_REQUEST_TEMPLATE.md", share_root / ".github/PULL_REQUEST_TEMPLATE.md")
+            for dname in ("templates", "org-rules-template", "personas"):
+                _shutil.copytree(REPO_ROOT / dname, share_root / dname)
+
+            wheel_target = Path(tmp) / "wheel-bootstrapped"
+            with mock.patch.object(gritloop_init, "GRITLOOP_ROOT", site_root), mock.patch.object(
+                sys, "prefix", str(fake_prefix)
+            ), mock.patch.object(sys, "base_prefix", str(fake_prefix)):
+                gritloop_init.bootstrap_repo(
+                    target=wheel_target,
+                    source_root=site_root,
+                    layout="changes",
+                    with_sandbox=True,
+                )
+                gritloop_init.upgrade_repo(target=wheel_target, source_root=site_root)
+            self.assertTrue((wheel_target / "CORE_INVARIANTS.md").exists())
+            self.assertTrue((wheel_target / "org-rules/security-policy.md").exists())
+            self.assertTrue((wheel_target / ".devcontainer/devcontainer.json").exists())
+
+    def test_pre_commit_hook_discovers_changes_layout_and_uses_head_tasks(self) -> None:
+        import os
+        import shutil as _shutil
+
+        hook_text = (REPO_ROOT / "harness/hooks/pre-commit.sh").read_text(encoding="utf-8")
+        self.assertIn(".gritloop/changes/*/TASKS.md", hook_text)
+        self.assertIn('git show "HEAD:$TASKS_FILE"', hook_text)
+
+        sh_bin = _shutil.which("sh")
+        if not sh_bin:
+            git_bin = _shutil.which("git")
+            if git_bin:
+                cand = Path(git_bin).resolve().parents[1] / "bin" / "sh.exe"
+                if cand.exists():
+                    sh_bin = str(cand)
+        if not sh_bin:
+            return
+        probe = subprocess.run([sh_bin, "-c", "true"], capture_output=True, text=True)
+        if probe.returncode != 0:
+            # Restricted Windows AppContainer sandboxes block MSYS2 NtCreateDirectoryObject;
+            # full POSIX execution runs in standard shells and Linux/macOS CI.
+            return
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "hook-repo"
+            repo.mkdir()
+            subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            gritloop_init.bootstrap_repo(target=repo, layout="changes", change_id="CHG-001", install_hooks=True)
+            tasks_p = repo / ".gritloop/changes/CHG-001/TASKS.md"
+            tasks_p.write_text("### `TASK-01`: Scoped\n- **Allowed File Paths:**\n  - `src/ok.py`\n", encoding="utf-8")
+            (repo / "src").mkdir()
+            (repo / "src/ok.py").write_text("x = 1\n", encoding="utf-8")
+            (repo / "src/other.py").write_text("y = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "--no-verify", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+            # Stage an out-of-scope edit while tampering working-tree TASKS.md (must still fail via HEAD TASKS.md)
+            (repo / "src/other.py").write_text("y = 2\n", encoding="utf-8")
+            tasks_p.write_text("### `TASK-01`: Widened\n- **Allowed File Paths:**\n  - `src/ok.py`\n  - `src/other.py`\n", encoding="utf-8")
+            subprocess.run(["git", "add", "src/other.py"], cwd=repo, check=True, capture_output=True)
+
+            env = dict(os.environ)
+            env.pop("GRITLOOP_TIER", None)
+            env.pop("GRITLOOP_CHANGE_DIR", None)
+            env["GRITLOOP_TASK"] = "TASK-01"
+            res_out_of_scope = subprocess.run(
+                [sh_bin, "harness/hooks/pre-commit.sh"], cwd=repo, env=env, capture_output=True, text=True
+            )
+            self.assertNotEqual(res_out_of_scope.returncode, 0, msg=res_out_of_scope.stdout + res_out_of_scope.stderr)
+
+            # Reset src/other.py and stage allowed src/ok.py -> should pass via auto-discovered CHG-001
+            subprocess.run(["git", "reset", "HEAD", "src/other.py"], cwd=repo, check=True, capture_output=True)
+            (repo / "src/ok.py").write_text("x = 2\n", encoding="utf-8")
+            subprocess.run(["git", "add", "src/ok.py"], cwd=repo, check=True, capture_output=True)
+            res_ok = subprocess.run(
+                [sh_bin, "harness/hooks/pre-commit.sh"], cwd=repo, env=env, capture_output=True, text=True
+            )
+            self.assertEqual(res_ok.returncode, 0, msg=res_ok.stdout + res_ok.stderr)
+
+            # Adding a second change dir without GRITLOOP_CHANGE_DIR must fail closed
+            (repo / ".gritloop/changes/CHG-002").mkdir(parents=True)
+            (repo / ".gritloop/changes/CHG-002/TASKS.md").write_text("### `TASK-01`: Second\n", encoding="utf-8")
+            res_multi = subprocess.run(
+                [sh_bin, "harness/hooks/pre-commit.sh"], cwd=repo, env=env, capture_output=True, text=True
+            )
+            self.assertNotEqual(res_multi.returncode, 0)
+
     def test_egress_proxy_blocks_metadata_ips_and_unlisted_domains(self) -> None:
         import socket
         import threading

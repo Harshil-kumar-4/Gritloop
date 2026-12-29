@@ -38,6 +38,37 @@ MANAGED_UPGRADE_FILES: tuple[tuple[str, str], ...] = (
 )
 
 
+def _candidate_source_roots(source_root: Path) -> list[Path]:
+    roots: list[Path] = []
+    for cand in (
+        source_root,
+        GRITLOOP_ROOT,
+        Path(sys.prefix) / "share" / "gritloop",
+        Path(sys.base_prefix) / "share" / "gritloop",
+    ):
+        if cand not in roots:
+            roots.append(cand)
+    return roots
+
+
+def _resolve_source_file(rel_src: str, source_root: Path) -> Path:
+    for root in _candidate_source_roots(source_root):
+        cand = root / rel_src
+        if cand.is_file():
+            return cand
+    searched = ", ".join(str(r) for r in _candidate_source_roots(source_root))
+    raise FileNotFoundError(f"Missing Gritloop source file '{rel_src}' (searched: {searched})")
+
+
+def _resolve_source_dir(rel_dir: str, source_root: Path) -> Path:
+    for root in _candidate_source_roots(source_root):
+        cand = root / rel_dir
+        if cand.is_dir():
+            return cand
+    searched = ", ".join(str(r) for r in _candidate_source_roots(source_root))
+    raise FileNotFoundError(f"Missing Gritloop source directory '{rel_dir}' (searched: {searched})")
+
+
 def copy_file(src: Path, dst: Path, force: bool, report: list[str]) -> None:
     if dst.exists() and not force:
         report.append(f"  [skip]   {dst} (already exists; pass --force to overwrite)")
@@ -74,14 +105,16 @@ def bootstrap_repo(
         ("templates/EVIDENCE.md", f"{spec_prefix}EVIDENCE.md"),
     ]
 
-    pr_tmpl = source_root / ".github/PULL_REQUEST_TEMPLATE.md"
-    if pr_tmpl.exists():
+    try:
+        _resolve_source_file(".github/PULL_REQUEST_TEMPLATE.md", source_root)
         file_map.append((".github/PULL_REQUEST_TEMPLATE.md", ".github/PULL_REQUEST_TEMPLATE.md"))
+    except FileNotFoundError:
+        pass
 
-    for org_file in sorted((source_root / "org-rules-template").glob("*.md")):
+    for org_file in sorted(_resolve_source_dir("org-rules-template", source_root).glob("*.md")):
         file_map.append((f"org-rules-template/{org_file.name}", f"org-rules/{org_file.name}"))
 
-    for persona_file in sorted((source_root / "personas").glob("*.md")):
+    for persona_file in sorted(_resolve_source_dir("personas", source_root).glob("*.md")):
         file_map.append((f"personas/{persona_file.name}", f"personas/{persona_file.name}"))
 
     if agent in {"claude", "all"}:
@@ -95,9 +128,7 @@ def bootstrap_repo(
         file_map.append(("harness/sandbox/devcontainer.json", ".devcontainer/devcontainer.json"))
 
     for rel_src, rel_dst in file_map:
-        src = source_root / rel_src
-        if not src.exists():
-            raise FileNotFoundError(f"Missing Gritloop source file: {src}")
+        src = _resolve_source_file(rel_src, source_root)
         copy_file(src, target / rel_dst, force=force, report=report)
 
     manifest_path = target / ".gritloop" / "manifest.json"
@@ -116,7 +147,7 @@ def bootstrap_repo(
         git_hooks = target / ".git" / "hooks"
         if git_hooks.exists():
             hook_dst = git_hooks / "pre-commit"
-            copy_file(source_root / "harness/hooks/pre-commit.sh", hook_dst, force=force, report=report)
+            copy_file(_resolve_source_file("harness/hooks/pre-commit.sh", source_root), hook_dst, force=force, report=report)
             try:
                 hook_dst.chmod(hook_dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
             except OSError:
@@ -139,9 +170,7 @@ def upgrade_repo(target: Path, source_root: Path = GRITLOOP_ROOT) -> list[str]:
 
     report: list[str] = [f"Upgrading Gritloop managed harness in {target} ({prev_version} -> v{GRITLOOP_VERSION}):"]
     for rel_src, rel_dst in MANAGED_UPGRADE_FILES:
-        src = source_root / rel_src
-        if not src.exists():
-            raise FileNotFoundError(f"Missing Gritloop source file: {src}")
+        src = _resolve_source_file(rel_src, source_root)
         copy_file(src, target / rel_dst, force=True, report=report)
 
     existing_meta["gritloop_version"] = GRITLOOP_VERSION
