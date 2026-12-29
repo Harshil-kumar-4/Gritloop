@@ -3,12 +3,12 @@
   "hooks": {
     "beforeShellExecution": [
       {
-        "command": "python -m harness.scripts.command_guard --stdin --format cursor"
+        "command": "gritloop cmd-guard --stdin --format cursor"
       }
     ],
     "beforeReadFile": [
       {
-        "command": "python -m harness.scripts.tool_guard --stdin --format cursor"
+        "command": "gritloop guard --stdin --format cursor"
       }
     ]
   }

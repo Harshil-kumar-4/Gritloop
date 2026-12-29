@@ -575,6 +575,66 @@ class TestCommandAndToolGuardAdversarial(unittest.TestCase):
         )
         self.assertFalse(ok_bld_ev)
 
+        # Fail-closed on missing Read/Grep paths and default-persona planning/git/outside-repo writes
+        ok_grep_empty, _ = tool_guard.evaluate_hook_payload({"tool_name": "Grep", "tool_input": {"pattern": "SECRET"}})
+        self.assertFalse(ok_grep_empty)
+        ok_read_empty, _ = tool_guard.evaluate_hook_payload({"tool_name": "Read", "tool_input": {}})
+        self.assertFalse(ok_read_empty)
+        for default_blocked in ("PRD.md", "TASKS.md", "DESIGN.md", "EVIDENCE.md", ".git/hooks/pre-commit", "action.yml", "pyproject.toml"):
+            ok_def, _ = tool_guard.evaluate_hook_payload({"tool_name": "Write", "tool_input": {"file_path": default_blocked}})
+            self.assertFalse(ok_def, msg=f"Default persona should block Write to {default_blocked}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            (root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+            (root / "TASKS.md").write_text("### `TASK-01`: Demo\n- **Allowed File Paths:**\n  - `src/app.py`\n", encoding="utf-8")
+
+            # Outside-repo write blocked
+            outside = Path(tmp) / "outside.py"
+            ok_out, _ = tool_guard.evaluate_hook_payload(
+                {"tool_name": "Write", "tool_input": {"file_path": str(outside)}}, repo_root=root
+            )
+            self.assertFalse(ok_out)
+
+            # Active TASKS.md without --task fails closed even with default persona
+            ok_notask, _ = tool_guard.evaluate_hook_payload(
+                {"tool_name": "Write", "tool_input": {"file_path": "src/app.py"}},
+                repo_root=root,
+                tasks_path=root / "TASKS.md",
+                active_tasks=[],
+            )
+            self.assertFalse(ok_notask)
+
+            # Symlink read to .env blocked (when OS permits symlinks)
+            link_path = root / "notes.txt"
+            try:
+                link_path.symlink_to(root / ".env")
+            except OSError:
+                pass
+            else:
+                ok_sym, _ = tool_guard.evaluate_hook_payload(
+                    {"tool_name": "Read", "tool_input": {"file_path": str(link_path)}}, repo_root=root
+                )
+                self.assertFalse(ok_sym, msg="Symlink Read to .env must be blocked")
+
+            # Ambient GRITLOOP_ALLOW_HARNESS_EDITS env var must NOT bypass main()
+            import os
+            orig_env = os.environ.get("GRITLOOP_ALLOW_HARNESS_EDITS")
+            orig_stdin = sys.stdin
+            try:
+                os.environ["GRITLOOP_ALLOW_HARNESS_EDITS"] = "1"
+                sys.stdin = io.StringIO(json.dumps({"tool_name": "Write", "tool_input": {"file_path": "CORE_INVARIANTS.md"}}))
+                with redirect_stderr(io.StringIO()):
+                    rc = tool_guard.main(["--stdin", "--repo-root", str(root)])
+                self.assertEqual(rc, 2)
+            finally:
+                sys.stdin = orig_stdin
+                if orig_env is None:
+                    os.environ.pop("GRITLOOP_ALLOW_HARNESS_EDITS", None)
+                else:
+                    os.environ["GRITLOOP_ALLOW_HARNESS_EDITS"] = orig_env
+
 
 class TestEvidenceAttestAndTemplatesAdversarial(unittest.TestCase):
     PRD_RED = """# PRD

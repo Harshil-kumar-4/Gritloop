@@ -30,7 +30,9 @@ except ImportError:  # Direct invocation: python harness/scripts/tool_guard.py
     from harness.scripts import command_guard, diff_audit
 
 SHELL_TOOLS = frozenset({"bash", "shell", "run_command", "terminal", "beforeshellexecution"})
-READ_TOOLS = frozenset({"read", "read_file", "view", "view_file", "grep", "glob", "beforereadfile"})
+DIRECT_READ_TOOLS = frozenset({"read", "read_file", "view", "view_file", "beforereadfile"})
+SEARCH_READ_TOOLS = frozenset({"grep", "glob"})
+READ_TOOLS = DIRECT_READ_TOOLS | SEARCH_READ_TOOLS
 WRITE_TOOLS = frozenset({"write", "write_file", "edit", "edit_file", "multiedit", "notebookedit"})
 
 SENSITIVE_READ_PATTERNS = (
@@ -38,37 +40,82 @@ SENSITIVE_READ_PATTERNS = (
     re.compile(r"(?:^|/)\.ssh/", re.IGNORECASE),
     re.compile(r"(?:^|/)\.aws/(?:credentials|config)$", re.IGNORECASE),
     re.compile(r"(?:^|/)\.kube/config$", re.IGNORECASE),
-    re.compile(r"(?:^|/)\.config/gcloud/", re.IGNORECASE),
-    re.compile(r"(?:^|/)\.(?:netrc|npmrc|pypirc)$", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.config/(?:gcloud/|gh/hosts\.yml$)", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.azure/", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.gnupg/", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.(?:netrc|npmrc|pypirc|git-credentials)$", re.IGNORECASE),
     re.compile(r"(?:^|/)\.docker/config\.json$", re.IGNORECASE),
     re.compile(r"^/etc/shadow$", re.IGNORECASE),
-    re.compile(r"^/proc/(?:self|\d+)/environ$", re.IGNORECASE),
+    re.compile(r"^/proc/(?:self|\d+|\$\$)/environ$", re.IGNORECASE),
     re.compile(r"(?:^|/)(?:id_rsa|id_ed25519|id_ecdsa)(?:\.pub)?$", re.IGNORECASE),
     re.compile(r"\.(?:pem|key|p12|pfx|jks)$", re.IGNORECASE),
+)
+
+EXTRA_PROTECTED_WRITE_PATTERNS = (
+    ".git/*",
+    ".githooks/*",
+    ".husky/*",
+    "action.yml",
+    "action.yaml",
+    "pyproject.toml",
+    "docs/CODEOWNERS",
+    ".github/actions/*",
+    ".envrc",
+    ".vscode/tasks.json",
+    ".devcontainer/*",
+    ".semgrep.yml",
+    ".semgrep/*",
 )
 
 APP_CODE_PREFIXES = ("src/", "app/", "lib/", "pkg/", "cmd/", "internal/", "services/", "backend/", "frontend/")
 
 
-def _to_repo_relative(file_path: str, repo_root: Path | None) -> str:
+def _resolve_target(file_path: str, repo_root: Path | None) -> Path | None:
+    try:
+        raw_p = Path(file_path.strip()).expanduser()
+        if not raw_p.is_absolute() and repo_root is not None:
+            raw_p = repo_root / raw_p
+        return raw_p.resolve()
+    except OSError:
+        return None
+
+
+def _to_repo_relative(file_path: str, repo_root: Path | None) -> tuple[str, bool]:
+    """Return (repo_relative_or_normalized_path, is_inside_repo)."""
     raw = file_path.strip().replace("\\", "/")
     if repo_root is not None:
+        resolved = _resolve_target(file_path, repo_root)
+        if resolved is None:
+            return diff_audit.normalize_path(raw), False
         try:
-            resolved = Path(file_path).resolve()
             root_resolved = repo_root.resolve()
             if resolved.is_relative_to(root_resolved):
-                return diff_audit.normalize_path(str(resolved.relative_to(root_resolved)))
+                return diff_audit.normalize_path(str(resolved.relative_to(root_resolved))), True
+            return diff_audit.normalize_path(str(resolved)), False
         except OSError:
-            pass
-    return diff_audit.normalize_path(raw)
+            return diff_audit.normalize_path(raw), False
+    return diff_audit.normalize_path(raw), True
 
 
-def check_read_path(file_path: str) -> str | None:
-    """Return a GL-09 denial reason if reading file_path exposes host/cloud/env secrets."""
-    norm = file_path.strip().replace("\\", "/")
-    for pat in SENSITIVE_READ_PATTERNS:
-        if pat.search(norm):
-            return f"[GL-09] Reading sensitive credential/secret path '{file_path}' is blocked."
+def check_read_path(file_path: str, *, repo_root: Path | None = None) -> str | None:
+    """Return a GL-09 denial reason if reading file_path (or its symlink target) exposes secrets."""
+    candidates: list[str] = [file_path.strip().replace("\\", "/")]
+    try:
+        expanded = str(Path(file_path.strip()).expanduser()).replace("\\", "/")
+        if expanded not in candidates:
+            candidates.append(expanded)
+    except OSError:
+        pass
+    resolved = _resolve_target(file_path, repo_root)
+    if resolved is not None:
+        res_str = str(resolved).replace("\\", "/")
+        if res_str not in candidates:
+            candidates.append(res_str)
+
+    for candidate in candidates:
+        for pat in SENSITIVE_READ_PATTERNS:
+            if pat.search(candidate):
+                return f"[GL-09] Reading sensitive credential/secret path '{file_path}' is blocked."
     return None
 
 
@@ -82,9 +129,12 @@ def check_write_path(
     allow_harness_edits: bool = False,
 ) -> str | None:
     """Return a denial reason if writing file_path violates authority locks or persona scope."""
-    rel = _to_repo_relative(file_path, repo_root)
+    rel, inside_repo = _to_repo_relative(file_path, repo_root)
+    if repo_root is not None and not inside_repo:
+        return f"[GL-08] Direct write outside repository root ('{file_path}') is blocked."
 
-    if not allow_harness_edits and diff_audit.matches_any(rel, diff_audit.DEFAULT_PROTECTED_HARNESS_PATTERNS):
+    protected = diff_audit.DEFAULT_PROTECTED_HARNESS_PATTERNS + EXTRA_PROTECTED_WRITE_PATTERNS
+    if not allow_harness_edits and diff_audit.matches_any(rel, protected):
         return (
             f"[GL-08] Direct write to protected authority/harness/config path '{rel}' is blocked "
             "(requires human/CODEOWNER approval)."
@@ -104,11 +154,12 @@ def check_write_path(
         allowed_rt = diff_audit.EVIDENCE_PATH_PATTERNS + ("security-report*", "*/security-report*")
         if not diff_audit.matches_any(rel, allowed_rt):
             return f"[Persona: Red Teamer] Patching application/repo files ('{rel}') is forbidden; log findings in EVIDENCE.md."
-    elif role == "builder":
-        if diff_audit.matches_any(rel, diff_audit.EVIDENCE_PATH_PATTERNS):
-            return f"[GL-11 / Persona: Builder] Builder must never pre-sign or edit '{rel}'."
-        if diff_audit.matches_any(rel, diff_audit.PLANNING_AUTHORITY_PATTERNS):
-            return f"[GL-11 / Persona: Builder] Builder cannot modify locked planning file '{rel}'."
+    else:
+        # Default (unset persona) and builder fail closed on planning authority and EVIDENCE.md
+        if not allow_harness_edits and diff_audit.matches_any(rel, diff_audit.EVIDENCE_PATH_PATTERNS):
+            return f"[GL-11 / Persona] Direct edit to '{rel}' is blocked outside Verifier/Red-Teamer persona."
+        if not allow_harness_edits and diff_audit.matches_any(rel, diff_audit.PLANNING_AUTHORITY_PATTERNS):
+            return f"[GL-11 / Persona] Locked planning file '{rel}' cannot be modified outside Architect persona."
 
     if tasks_path and tasks_path.exists():
         if active_tasks:
@@ -119,8 +170,8 @@ def check_write_path(
                 return f"[GL-01] File '{rel}' is listed in TASKS.md Locked Files."
             if role in {"", "builder"} and allowed and not diff_audit.matches_any(rel, allowed):
                 return f"[GL-06] File '{rel}' is outside active task Allowed File Paths in {tasks_path}."
-        elif role == "builder":
-            return "[GL-06] Fail-closed: GRITLOOP_PERSONA=builder requires GRITLOOP_TASK=TASK-XX when TASKS.md exists."
+        elif role in {"", "builder"}:
+            return "[GL-06] Fail-closed: TASKS.md is active; set GRITLOOP_TASK=TASK-XX (or --task) before editing files."
 
     return None
 
@@ -163,9 +214,23 @@ def evaluate_hook_payload(
 
     if tool_key in READ_TOOLS:
         if not path_val:
-            return True, ""
-        denial = check_read_path(path_val)
-        return (False, denial) if denial else (True, "")
+            if tool_key in SEARCH_READ_TOOLS:
+                return (
+                    False,
+                    f"Fail-closed (GL-09): Search tool '{raw_tool}' must specify an explicit target path.",
+                )
+            return False, f"Fail-closed (GL-09): Read tool '{raw_tool}' payload missing file_path."
+        denial = check_read_path(path_val, repo_root=repo_root)
+        if denial:
+            return False, denial
+        if tool_key in SEARCH_READ_TOOLS:
+            for extra_key in ("glob", "include", "pattern"):
+                extra_val = inp.get(extra_key)
+                if isinstance(extra_val, str) and extra_val.strip():
+                    extra_denial = check_read_path(extra_val.strip())
+                    if extra_denial:
+                        return False, extra_denial
+        return True, ""
 
     if tool_key in WRITE_TOOLS:
         if not path_val:
@@ -185,6 +250,7 @@ def evaluate_hook_payload(
 
 def main(argv: list[str] | None = None) -> int:
     fmt = "auto"
+    raw = ""
     try:
         parser = argparse.ArgumentParser(description="Gritloop multi-tool PreToolUse guard (Bash/Read/Write/Edit).")
         parser.add_argument("--stdin", action="store_true", required=True, help="Read hook JSON from stdin.")
@@ -192,6 +258,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.add_argument("--persona", default=os.environ.get("GRITLOOP_PERSONA", ""), help="Active persona name.")
         parser.add_argument("--tasks", type=Path, help="Optional TASKS.md path for scope locking.")
         parser.add_argument("--task", default=os.environ.get("GRITLOOP_TASK", ""), help="Active TASK-XX ID(s).")
+        parser.add_argument(
+            "--allow-harness-edits",
+            action="store_true",
+            help="Explicit human/CODEOWNER flag to allow writes to protected harness/authority files.",
+        )
         parser.add_argument(
             "--format",
             choices=("auto", "claude", "cursor"),
@@ -220,7 +291,6 @@ def main(argv: list[str] | None = None) -> int:
                 tasks_path = args.repo_root / "TASKS.md"
 
         active_tasks = [t.strip() for t in args.task.split(",") if t.strip()]
-        allow_harness = os.environ.get("GRITLOOP_ALLOW_HARNESS_EDITS") == "1"
 
         allowed, reason = evaluate_hook_payload(
             payload,
@@ -228,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
             persona=args.persona,
             tasks_path=tasks_path,
             active_tasks=active_tasks,
-            allow_harness_edits=allow_harness,
+            allow_harness_edits=args.allow_harness_edits,
         )
         if allowed:
             if out_fmt == "cursor":
@@ -245,7 +315,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if code == 0 else 2
     except BaseException as exc:
         msg = f"GRITLOOP TOOL GUARD BLOCKED (FAIL-CLOSED): {exc}"
-        if fmt == "cursor":
+        is_cursor = fmt == "cursor" or (
+            fmt == "auto" and ("beforeReadFile" in raw or "beforeShellExecution" in raw or "conversation_id" in raw)
+        )
+        if is_cursor:
             print(json.dumps({"permission": "deny", "userMessage": msg, "agentMessage": msg}))
         print(msg, file=sys.stderr)
         return 2

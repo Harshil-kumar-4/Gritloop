@@ -2,11 +2,11 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Write|Edit|MultiEdit",
+        "matcher": "Bash|Read|Grep|Glob|Write|Edit|MultiEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "python -m harness.scripts.tool_guard --stdin"
+            "command": "gritloop guard --stdin"
           }
         ]
       }
