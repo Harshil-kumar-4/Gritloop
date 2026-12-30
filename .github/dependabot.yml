@@ -1,9 +1,15 @@
 version: 2
 updates:
+  # Note: Dependabot scans .github/workflows/ and root action.yml.
+  # Keep harness/ci/gritloop-gate.yml action SHAs in sync when applying updates.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
     labels:
       - "dependencies"
       - "ci"
