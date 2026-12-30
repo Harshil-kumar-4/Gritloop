@@ -11,7 +11,7 @@
 
 ## 2. Tiered Pacing & Risk Zones
 
-- **Tier 0 (Fast Path — Green Only):** Trivial changes `<= 100` added lines touching zero Red-Zone or protected paths. Automated diff audit + tests + secret/SAST scans suffice; no 4-doc ceremony required.
+- **Tier 0 (Fast Path — Green Only):** Trivial changes `<= 100` changed lines (added + removed) touching zero Red-Zone or protected paths. Automated diff audit + tests + secret/SAST scans suffice; no 4-doc ceremony required.
 - **Tier 1 (Standard Feature — Green):** Scoped `PRD.md` -> `DESIGN.md` (including Preserved Invariants) -> `TASKS.md` -> fresh Verifier -> split-VM CI attestation.
 - **Tier 2 (Red Zone — STOP for Explicit Human Approval + GitHub PR Review):**
   - Auth, RBAC/ACL, cryptography, sessions, PII, secrets, payments, or compliance data

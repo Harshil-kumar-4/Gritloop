@@ -9,6 +9,25 @@ Versioning follows [Semantic Versioning](https://semver.org/) adapted for a livi
 
 ---
 
+## [Unreleased] — Security Audit Hardening, Fail-Closed CI & Wheel Packaging
+
+### Security & Bypass Fixes
+
+- **`command_guard.py`:** Fixed `shlex.split` comment/quote parser differential (`r"m" -rf / # '`) by normalizing with `comments=True` and failing closed (`ParseError` / exit `2`) on unclosed quotes; generalized git global-flag matching; blocked `git commit -n`, SQL `<` stdin redirects, `bash <(curl ...)`, `xargs rm`, `subprocess.*` inline wipes, standalone `env`/`printenv`, `.en?` globs, and `*.pem`/`*.key`/`.git-credentials`/`gh auth token`; fixed Cursor JSON deny emission on parse errors under `--format auto`.
+- **`tool_guard.py` & Agent Hook Configs:** Resolved symlinks in `check_read_path()`, failed closed on missing `Read`/`Grep`/`Glob` paths, blocked out-of-repo writes and default-persona edits to planning/`EVIDENCE.md`/`.git/*`/`action.yml`/`pyproject.toml`, replaced ambient `GRITLOOP_ALLOW_HARNESS_EDITS` env override with explicit CLI `--allow-harness-edits`, added `Grep|Glob` to `claude-settings.json`, and pointed Claude/Cursor hooks to the installed `gritloop` CLI.
+- **`egress_proxy.py` & Sandbox Compose:** Eliminated DNS rebinding TOCTOU by connecting directly to validated resolved IPs, blocked all non-global IPs (including RFC 6598 `100.64.0.0/10` and IPv4-mapped IPv6), enforced HTTPS port `443` only, removed `github.com` from `DEFAULT_ALLOWLIST` and disabled implicit subdomain wildcards, dropped root/capabilities on `egress-proxy`, and added `:ro` mounts for `.github/`, `security/`, and `.git/hooks/`.
+- **`diff_audit.py`:** Blocked `# nosemgrep`, `# ruff: noqa`, `@pytest.mark.skipif`, `@unittest.skipIf`, `skipTest(`, `#[ignore]`, tuple `except (...)`, `CREATE UNIQUE INDEX`, `/* */`-commented SQL drops, `copied` migrations, multi-line YAML/HCL `GL-10` wildcards, `curl | sh` (`GL-13`), all unpinned GitHub Actions (including first-party and composite actions), arbitrary wildcards in `TASKS.md`, Tier 0 deletions (`added + removed > 100`), and `EVIDENCE.md` deletions; made `--detect-red-zone` fail closed on unparseable diffs; fixed `_is_class_or_protocol_context()` hunk leak, segment-based Red-Zone path matching (eliminating `oracle.py`/`author.py` false positives), and function-body-scoped `return None` detection (eliminating false positive on `examples/invoice-api/src/invoice_service.py`).
+- **`check_evidence.py` & `ci_attest.py`:** Made `req_coverage` mandatory under `--strict-ci`, required exact 64-char `Code Tree SHA` binding and mandatory `Code Tree SHA` in `EVIDENCE.md`, hashed untracked non-ignored git files (`--others --exclude-standard`), added `--change-dir` support, and added `Link`-header pagination plus `OWNER`/`MEMBER`/`COLLABORATOR` filtering in `fetch_github_pr_approvers()`.
+- **CI Workflows & Composite Action (`gritloop-gate.yml`, `ci.yml`, `action.yml`):** Wired parallel `base-test-inventory` job for real `GL-01` base-test disappearance checks, made `GRITLOOP_JUNIT_PATH` mandatory, added `pull_request_review` re-triggering for Red-Zone approvals, gated `verify-evidence` on `secret-scan`/`sast`/`sca` and tracked `EVIDENCE.md` (unless `GRITLOOP_CI_ONLY=true`), split `ci.yml`'s dogfood audit into a zero-PR-exec job with Semgrep and OSV-Scanner, and extracted `tasks-file` from `base-ref` via `git show` in `action.yml`.
+- **Wheel Packaging & `pre-commit.sh`:** Added `package-data` and `data-files` to `pyproject.toml` with `sys.prefix/share/gritloop` fallback in `gritloop_init.py` (fixing non-editable `pip install git+https://...`), and implemented `.gritloop/changes/*/TASKS.md` auto-discovery and `HEAD:TASKS.md` extraction in `pre-commit.sh`.
+
+### Refactoring & Docs
+
+- Decomposed `diff_audit.audit_diff()` into 5 focused helpers while preserving single-file base-branch extractability, unified `GRITLOOP_VERSION` in `harness/__init__.py`, and deduplicated redundant path patterns.
+- Updated `README.md`, `harness/README.md`, `harness/sandbox/README.md`, `AGENTS.md`, `AGENTS.md.template`, and the companion `blogs/` series to reflect the hardened `v0.6.0` setup and workflows.
+
+---
+
 ## [0.6.0] — Split-VM CI Isolation, Code-Tree SHA Binding, Multi-Tool Guards, Reference Sandbox & Packaging
 
 ### Security & Bypass Fixes (Red-Team Audit Remediation)

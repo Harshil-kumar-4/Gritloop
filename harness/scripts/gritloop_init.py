@@ -230,8 +230,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.upgrade:
         print("\nNext mandatory human steps (External Trust Boundary):")
         print("  1. Replace @REPLACE-WITH-MAINTAINERS in .github/CODEOWNERS with your real maintainers team.")
-        print("  2. Enable GitHub Branch Protection on 'main' requiring CODEOWNERS review + 'audit-scope-and-diff' & 'verify-evidence' checks.")
-        print("  3. Set repository variable GRITLOOP_TEST_CMD (and optionally GRITLOOP_JUNIT_PATH + secret GRITLOOP_ATTESTATION_KEY).")
+        print("  2. Enable GitHub Branch Protection on 'main' requiring CODEOWNERS review + 'audit-scope-and-diff', 'base-test-inventory', 'run-tests', 'verify-evidence', 'secret-scan', 'sast', and 'sca' checks.")
+        print("  3. Set required repository variables GRITLOOP_TEST_CMD and GRITLOOP_JUNIT_PATH (plus optional secret GRITLOOP_ATTESTATION_KEY or variable GRITLOOP_CI_ONLY).")
     return 0
 
 

@@ -14,7 +14,7 @@
 - **Unified CLI:** `python -m harness.cli --help` (or `gritloop --help` after `pip install -e .`)
 - **Diff Audit (fail-closed scope):** `python harness/scripts/diff_audit.py --base main --tasks TASKS.md --task TASK-XX --require-scope`
 - **Evidence Gate (Code-Tree SHA + CI attestation):** `python harness/scripts/check_evidence.py --prd PRD.md --evidence EVIDENCE.md --repo-root . --expected-code-tree-sha <SHA> --ci-artifact ci-attestation.json --require-ci-artifact`
-- **Multi-Tool PreToolUse Guard (`GL-01`/`GL-02`/`GL-08`/`GL-09`):** Wire [`harness/agent-configs/claude-settings.json`](harness/agent-configs/claude-settings.json) (`Bash|Read|Write|Edit|MultiEdit`) or [`harness/agent-configs/cursor-hooks.json`](harness/agent-configs/cursor-hooks.json) (`--format cursor`).
+- **Multi-Tool PreToolUse Guard (`GL-01`/`GL-02`/`GL-08`/`GL-09`):** Wire [`harness/agent-configs/claude-settings.json`](harness/agent-configs/claude-settings.json) (`Bash|Read|Grep|Glob|Write|Edit|MultiEdit` via `gritloop guard --stdin`) or [`harness/agent-configs/cursor-hooks.json`](harness/agent-configs/cursor-hooks.json) (`--format cursor`).
 
 ## 3. Human Escalation (Tier 2 / Red Zone)
 
